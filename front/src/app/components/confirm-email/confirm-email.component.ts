@@ -62,7 +62,7 @@ export class ConfirmEmailComponent implements OnInit, OnDestroy {
 		this.sub = this.http.post<Auth>(this.backURL + '/usuario/confirmation', this.token, { observe: 'response', responseType: 'text' as 'json', withCredentials: true }).subscribe({
 			next: (response: HttpResponse<Auth>) => {
 				if (response.ok && response.body) {
-					this.loginService.usuario = response.body.usuario;
+					this.loginService.usuario.set(response.body.usuario);
 					localStorage.setItem('Token', response.body.accessToken);
 					this.mensajeText = 'Tu correo electrónico ha sido confirmado!!!';
 					this.mensaje2Text = 'Vas a ser redirigido en un momento...';

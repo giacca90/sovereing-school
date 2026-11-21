@@ -96,11 +96,15 @@ export class CursosService {
 		return this.http.put<Curso>(`${this.backURL}/cursos/update`, curso, { observe: 'response', responseType: 'json' }).pipe(
 			map((response: HttpResponse<Curso>) => {
 				if (response.ok && response.body) {
-					const old = this.cursos().find((c) => c.idCurso === curso.idCurso);
+					const updatedCurso = response.body;
+					console.log('Resp: ', updatedCurso);
+					const old = this.cursos().find((c) => c.idCurso === updatedCurso.idCurso);
 					if (!old) {
-						this.cursos.update((cursos) => [...cursos, response.body!]);
+						this.cursos.update((cursos) => [...cursos, updatedCurso]);
+					} else {
+						this.cursos.update((cursos) => cursos.map((curso) => (curso.idCurso === updatedCurso.idCurso ? (updatedCurso as Curso) : curso)));
 					}
-					return response.body;
+					return updatedCurso;
 				} else {
 					console.error('Respuesta del back: ' + response.body);
 					throw new Error('Respuesta del back: ' + response.body);
@@ -139,6 +143,7 @@ export class CursosService {
 	 * @returns {Curso[]} Lista de cursos del profesor.
 	 */
 	getCursosProfe(profe: Usuario) {
+		console.log('GetCursosProfe: ', this.cursos());
 		const cursosProfe: Curso[] = [];
 		for (const curso of this.cursos()) {
 			for (const idProfe of curso.profesoresCurso) {

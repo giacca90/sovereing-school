@@ -123,7 +123,7 @@ describe('InitService', () => {
 		req.flush(user);
 
 		await promise;
-		expect(loginServiceSpy.usuario).toEqual(user);
+		expect(loginServiceSpy.usuario()).toEqual(user);
 	});
 
 	it('cargarUsuario should set loginService.usuario to null on error', async () => {

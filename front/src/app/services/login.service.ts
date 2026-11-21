@@ -1,6 +1,6 @@
 import { isPlatformBrowser, isPlatformServer } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
-import { Inject, Injectable, makeStateKey, PLATFORM_ID } from '@angular/core';
+import { Inject, Injectable, makeStateKey, PLATFORM_ID, signal } from '@angular/core';
 import { catchError, map, Observable, of } from 'rxjs';
 import { Auth } from '../models/Auth';
 import { Usuario } from '../models/Usuario';
@@ -10,7 +10,8 @@ import { Usuario } from '../models/Usuario';
 })
 export class LoginService {
 	private idUsuario: number | null = null;
-	public usuario: Usuario | null = null;
+
+	public usuario = signal<Usuario | null>(null);
 	USER_KEY = makeStateKey<Usuario>('usuario');
 
 	constructor(
@@ -26,15 +27,15 @@ export class LoginService {
 		if (isPlatformBrowser(this.platformId)) {
 			const rawState = (globalThis.window as any)['TRANSFER_STATE'] || {};
 			if (rawState['usuario']) {
-				this.usuario = rawState['usuario'];
+				this.usuario.set(rawState['usuario']);
 				delete rawState['usuario'];
 			} else {
-				this.usuario = null;
+				this.usuario.set(null);
 			}
 		}
 
 		if (isPlatformServer(this.platformId)) {
-			this.usuario = (globalThis as any).ssrUsuario || null;
+			this.usuario.set((globalThis as any).ssrUsuario || null);
 		}
 	}
 
@@ -121,7 +122,7 @@ export class LoginService {
 							sub.unsubscribe();
 							return;
 						}
-						this.usuario = response.body.usuario;
+						this.usuario.set(response.body.usuario);
 
 						// Comprueba si está en el navegador
 						localStorage.setItem('Token', response.body.accessToken);
@@ -171,7 +172,7 @@ export class LoginService {
 		this.http.post<Usuario>(this.apiUrl + 'loginWithToken', token, { observe: 'response', withCredentials: true }).subscribe({
 			next: (response: HttpResponse<Usuario>) => {
 				if (response.ok && response.body) {
-					this.usuario = response.body;
+					this.usuario.set(response.body);
 				}
 			},
 			error: (error: HttpErrorResponse) => {
@@ -184,7 +185,7 @@ export class LoginService {
 	 * Cierra la sesión del usuario.
 	 */
 	logout(): void {
-		this.usuario = null;
+		this.usuario.set(null);
 		this.idUsuario = null;
 		localStorage.clear();
 		this.http.get<string>(this.apiUrl + 'logout', { observe: 'response', responseType: 'text' as 'json', withCredentials: true }).subscribe({

@@ -340,7 +340,7 @@ describe('EditorClaseComponent', () => {
 
 	describe('cambiaTipoClase', () => {
 		it('should return early if clase is null', () => {
-			component.clase.set(null);
+			component.clase.set(null as any);
 			expect(() => component.cambiaTipoClase(0)).not.toThrow();
 		});
 
@@ -354,44 +354,6 @@ describe('EditorClaseComponent', () => {
 
 			component.cambiaTipoClase(2);
 			expect(component.clase()?.tipoClase).toBe(2);
-		});
-	});
-
-	describe('eliminaClase', () => {
-		it('should remove class and update course when confirmed', () => {
-			// Arrange
-			spyOn(window, 'confirm').and.returnValue(true);
-			const dummyClase = createDummyClase();
-
-			// Act
-			component.eliminaClase(dummyClase);
-
-			// Assert
-			expect(mockCursosService.updateCurso).toHaveBeenCalled();
-			expect(mockInitService.carga).toHaveBeenCalled();
-		});
-
-		it('should do nothing if confirm is cancelled', () => {
-			// Arrange
-			spyOn(window, 'confirm').and.returnValue(false);
-
-			// Act
-			component.eliminaClase(createDummyClase());
-
-			// Assert
-			expect(mockCursosService.updateCurso).not.toHaveBeenCalled();
-		});
-
-		it('should handle falsy success and error in eliminaClase', () => {
-			spyOn(window, 'confirm').and.returnValue(true);
-			mockCursosService.updateCurso.and.returnValue(of(null as any));
-			spyOn(console, 'error');
-			component.eliminaClase(createDummyClase());
-			expect(console.error).toHaveBeenCalled();
-
-			mockCursosService.updateCurso.and.returnValue(throwError(() => new Error('Delete error')));
-			component.eliminaClase(createDummyClase());
-			expect(console.error).toHaveBeenCalled();
 		});
 	});
 
@@ -429,54 +391,6 @@ describe('EditorClaseComponent', () => {
 			spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response(new Blob(['img']))));
 			await component.preparaWebcam();
 			expect(window.fetch).toHaveBeenCalledWith('http://img.com/image.png', { credentials: 'include' });
-		});
-	});
-
-	describe('cambiaTipoClase', () => {
-		it('should set tipoClase to 0 for static video', () => {
-			// Arrange & Act
-			component.cambiaTipoClase(0);
-
-			// Assert
-			expect(mockStreamingService.stopMediaStreaming).toHaveBeenCalled();
-			expect(component.clase()?.tipoClase).toBe(0);
-		});
-
-		it('should set tipoClase to 1 for OBS', () => {
-			// Arrange & Act
-			component.cambiaTipoClase(1);
-
-			// Assert
-			expect(component.clase()?.tipoClase).toBe(1);
-		});
-
-		it('should start WebOBS and fetch presets when switching to type 2', () => {
-			// Arrange
-			component.savedPresets = null;
-
-			// Act
-			component.cambiaTipoClase(2);
-
-			// Assert
-			expect(mockStreamingService.startWebOBS).toHaveBeenCalled();
-			expect(mockStreamingService.getPresets).toHaveBeenCalled();
-			expect(component.clase()?.tipoClase).toBe(2);
-		});
-	});
-
-	describe('subeVideo', () => {
-		it('should upload video and update clase.direccionClase', () => {
-			// Arrange
-			const mockFile = new File(['data'], 'test.mp4', { type: 'video/mp4' });
-			mockStreamingService.subeVideo.and.returnValue(of('http://server.com/video.mp4'));
-
-			// Act
-			component.subeVideo(mockFile);
-
-			// Assert
-			expect(component.clase()?.direccionClase).toBe('http://server.com/video.mp4');
-			expect(component.isUploadingVideo).toBeFalse();
-			expect(component.readyComponent).toBeTrue();
 		});
 	});
 

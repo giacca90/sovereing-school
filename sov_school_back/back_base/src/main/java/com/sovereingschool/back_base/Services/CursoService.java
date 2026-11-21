@@ -491,17 +491,13 @@ public class CursoService implements ICursoService {
      * @param curso Curso a crear la carpeta
      * @throws InternalServerException
      * 
-     *                                 TODO: Probar si el cambio funciona
      */
     protected void creaCarpetaCurso(Curso curso) throws InternalServerException {
         Path cursoPath = baseUploadDir.resolve(curso.getIdCurso().toString());
         File cursoFile = new File(cursoPath.toString());
-        if (!cursoFile.exists() ||
-                !cursoFile.isDirectory()) {
-            if (!cursoFile.mkdir()) {
-                logger.error("Error en crear la carpeta del curso.");
-                throw new InternalServerException("Error en crear la carpeta del curso.");
-            }
+        if ((!cursoFile.exists() || !cursoFile.isDirectory()) && !cursoFile.mkdir()) {
+            logger.error("Error en crear la carpeta del curso.");
+            throw new InternalServerException("Error en crear la carpeta del curso.");
         }
     }
 

@@ -17,7 +17,7 @@ export class ProfGuard implements CanActivate {
 
 	async canActivate(route: ActivatedRouteSnapshot, state: RouterStateSnapshot): Promise<boolean> {
 		if (isPlatformServer(this.platformId)) return false;
-		if (!this.loginService.usuario) {
+		if (!this.loginService.usuario()) {
 			console.error('No hay usuario logueado');
 			this.router.navigate(['/']);
 			return false;
@@ -37,7 +37,7 @@ export class ProfGuard implements CanActivate {
 				return false;
 			}
 
-			const isProfesor = curso.profesoresCurso.includes(this.loginService.usuario?.idUsuario);
+			const isProfesor = curso.profesoresCurso.includes(this.loginService.usuario()!.idUsuario);
 			if (!isProfesor) {
 				console.error('Usuario no es profesor del curso: ' + idCurso);
 				this.router.navigate(['/']);

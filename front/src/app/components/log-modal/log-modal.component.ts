@@ -114,7 +114,7 @@ export class LogModalComponent implements AfterViewInit, OnDestroy {
 			localStorage.setItem('Token', authResponse.accessToken);
 			// Hacemos la llamada para que el backend setee la cookie en el browser
 			this.loginService.loginWithToken(localStorage.getItem('Token') ?? '');
-			this.loginService.usuario = authResponse.usuario;
+			this.loginService.usuario.set(authResponse.usuario);
 
 			// Avisamos al SSR de que estamos logueados
 			this.loginService.loginSSR(authResponse.accessToken);

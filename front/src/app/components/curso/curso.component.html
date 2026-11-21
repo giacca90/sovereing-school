@@ -19,19 +19,19 @@
 
 	<div class="flex items-center justify-center">
 		<span class="font-bold">Precio: {{ curso()?.precioCurso }}€</span>
-		@if (this.loginService.usuario && this.loginService.usuario.rollUsuario !== undefined && curso()) {
-			@if (loginService.usuario.rollUsuario === 'ADMIN' || loginService.usuario.rollUsuario === 'PROF' || hasCurso(curso()!)) {
+		@if (this.loginService.usuario() && this.loginService.usuario()?.rollUsuario !== undefined && curso()) {
+			@if (loginService.usuario()?.rollUsuario === 'ADMIN' || loginService.usuario()?.rollUsuario === 'PROF' || hasCurso(curso()!)) {
 				<button id="boton" class="ml-2 cursor-pointer rounded-lg border border-black p-2 dark:border-gray-400" (click)="this.router.navigate(['/repro/' + this.curso()!.idCurso + '/0'])">Ir al curso</button>
-			} @else if (compruebaPlan(loginService.usuario.planUsuario) !== null) {
+			} @else if (compruebaPlan(loginService.usuario()?.planUsuario) !== null) {
 				<button id="boton" class="ml-2 cursor-pointer rounded-lg border border-black p-2 dark:border-gray-400" (click)="this.addCursoAUsuario(curso()!)">Ir al curso</button>
 			} @else {
 				<button id="boton" class="ml-2 cursor-pointer rounded-lg border border-black p-2 dark:border-gray-400" (click)="compraCurso(curso()!)">Compra este curso</button>
 			}
 		}
-		@if (compruebaPlan(this.loginService.usuario?.planUsuario)) {
-			<p class="ml-4 font-bold">Este curso es parte de tu plan {{ compruebaPlan(this.loginService.usuario?.planUsuario)?.nombrePlan }}</p>
+		@if (compruebaPlan(this.loginService.usuario()?.planUsuario)) {
+			<p class="ml-4 font-bold">Este curso es parte de tu plan {{ compruebaPlan(this.loginService.usuario()?.planUsuario)?.nombrePlan }}</p>
 		}
-		@if (!this.loginService.usuario) {
+		@if (!this.loginService.usuario()) {
 			<p class="ml-4 font-bold">Para comprar este curso debes estar registrado!!</p>
 		}
 	</div>

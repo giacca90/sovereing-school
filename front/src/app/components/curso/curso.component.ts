@@ -67,7 +67,7 @@ export class CursoComponent implements OnDestroy {
 		if (cursoActual?.planesCurso) {
 			for (const idPlan of cursoActual.planesCurso) {
 				if (idPlan == planUsuario.idPlan) {
-					return this.loginService.usuario?.planUsuario ?? null;
+					return this.loginService.usuario()?.planUsuario ?? null;
 				}
 			}
 		}
@@ -141,7 +141,7 @@ export class CursoComponent implements OnDestroy {
 	 * @returns boolean si el usuario tiene el curso
 	 */
 	hasCurso(curso: Curso): boolean {
-		const usuario = this.loginService.usuario;
+		const usuario = this.loginService.usuario();
 		if (!usuario?.cursosUsuario) {
 			return false;
 		}

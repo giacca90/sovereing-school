@@ -138,7 +138,7 @@ export class UsuariosService {
 	}
 
 	cursoComprado(curso: Curso): Observable<boolean> {
-		const usuario = structuredClone(this.loginService.usuario);
+		const usuario = structuredClone(this.loginService.usuario());
 		if (!usuario) {
 			console.error('Usuario no inicializado');
 			return of(false);
@@ -165,7 +165,7 @@ export class UsuariosService {
 			.pipe(
 				map((response: HttpResponse<string>) => {
 					if (response.status === 200) {
-						this.loginService.usuario = usuario;
+						this.loginService.usuario.set(usuario);
 						return true;
 					}
 					return false;

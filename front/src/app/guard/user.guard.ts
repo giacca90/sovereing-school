@@ -19,12 +19,12 @@ export class UserGuard implements CanActivate {
 	async canActivate(route: ActivatedRouteSnapshot, state: RouterStateSnapshot): Promise<boolean> {
 		if (isPlatformServer(this.platformId)) return false;
 
-		if (!this.loginService.usuario) {
+		if (!this.loginService.usuario()) {
 			this.router.navigate(['/']);
 			return false;
 		}
 
-		const usuario: Usuario = this.loginService.usuario;
+		const usuario: Usuario = this.loginService.usuario()!;
 		// Permitir acceso inmediato a usuarios con roll 0 o 1
 		if (usuario.rollUsuario === 'ADMIN' || usuario.rollUsuario === 'PROF') {
 			return true;

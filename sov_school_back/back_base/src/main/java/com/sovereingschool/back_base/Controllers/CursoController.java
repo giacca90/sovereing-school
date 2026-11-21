@@ -56,6 +56,72 @@ public class CursoController {
 	/* Parte de gestión de cursos */
 
 	/**
+	 * Función para eliminar la clase del curso
+	 * 
+	 * @param idCurso ID del curso
+	 * @param idClase ID de la clase
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PreAuthorize("hasAnyRole('PROF', 'ADMIN')")
+	@DeleteMapping("/{idCurso}/deleteClase/{idClase}")
+	public ResponseEntity<?> deleteClase(@PathVariable Long idCurso, @PathVariable Long idClase) {
+		Object response = new Object();
+		try {
+			Curso curso = this.cursoService.getCurso(idCurso);
+			List<Clase> clases = curso.getClasesCurso();
+			Clase eliminada = null;
+			for (int i = 0; i < clases.size(); i++) {
+				if (eliminada != null) {
+					clases.get(i).setPosicionClase(clases.get(i).getPosicionClase() - 1);
+				} else {
+					if (clases.get(i).getIdClase().equals(idClase)) {
+						eliminada = clases.get(i);
+					}
+				}
+			}
+			if (eliminada != null) {
+				clases.remove(eliminada);
+				curso.setClasesCurso(clases);
+				this.cursoService.updateCurso(curso);
+				this.cursoService.deleteClase(eliminada);
+				response = "Clase eliminada con exito!!!";
+				return new ResponseEntity<>(response, HttpStatus.OK);
+			}
+			response = "Clase no encontrada";
+			return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+		} catch (EntityNotFoundException ex) {
+			return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (Exception e) {
+			response = "Error en borrar la clase: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para eliminar el curso
+	 * 
+	 * @param id ID del curso
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PreAuthorize("hasAnyRole('PROF', 'ADMIN')")
+	@DeleteMapping("/delete/{id}")
+	public ResponseEntity<?> deleteCurso(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			this.cursoService.deleteCurso(id);
+			response = "Curso eliminado con éxito!!!";
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (RuntimeException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (Exception e) {
+			response = "Error en eliminar el curso: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
 	 * Función para obtener todos los cursos
 	 * 
 	 * @return ResponseEntity<Object> con el resultado de la operación
@@ -77,6 +143,65 @@ public class CursoController {
 	}
 
 	/**
+	 * Función para obtener la clase del curso
+	 * 
+	 * @param idCurso ID del curso
+	 * @param idClase ID de la clase
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
+	@GetMapping("/{idCurso}/getClaseForId/{idClase}")
+	public ResponseEntity<?> getClaseForId(@PathVariable Long idCurso, @PathVariable Long idClase) {
+		try {
+			Curso curso = this.cursoService.getCurso(idCurso);
+			List<Clase> clases = curso.getClasesCurso();
+
+			// Buscar la clase usando stream
+			Optional<Clase> claseOpt = clases.stream()
+					.filter(c -> c.getIdClase().equals(idClase))
+					.findFirst();
+
+			return claseOpt
+					.<ResponseEntity<?>>map(clase -> ResponseEntity.ok(this.cursoUtil.claseToClaseDTO(clase)))
+					.orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+							.body("Clase no encontrada"));
+
+		} catch (EntityNotFoundException ex) {
+			return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
+		} catch (Exception e) {
+			String mensaje = "Error al encontrar la clase: " + e.getMessage();
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(mensaje);
+		}
+	}
+
+	/**
+	 * Función para obtener las clases del curso
+	 * 
+	 * @param id ID del curso
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/getClasesDelCurso/{id}")
+	public ResponseEntity<?> getClasesDelCurso(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			List<Clase> clases = this.cursoService.getClasesDelCurso(id);
+			if (clases.isEmpty()) {
+				response = "Curso no encontrado";
+				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+			}
+			List<ClaseDTO> clasesDTO = new ArrayList<>();
+			for (Clase clase : clases) {
+				clasesDTO.add(this.cursoUtil.claseToClaseDTO(clase));
+			}
+			response = clasesDTO;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (Exception e) {
+			response = "Error en obtener las clases del curso: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
 	 * Función para obtener el curso
 	 * 
 	 * @param id ID del curso
@@ -93,6 +218,27 @@ public class CursoController {
 			return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
 		} catch (Exception e) {
 			response = "Error en obtener el curso: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para obtener la fecha de creación del curso
+	 * 
+	 * @param id ID del curso
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/getFechaCreacionCurso/{id}")
+	public ResponseEntity<?> getFechaCreacionCurso(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			Date fecha = this.cursoService.getFechaCreacionCurso(id);
+			response = fecha;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException ex) {
+			return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (Exception e) {
+			response = "Error en obtener la fecha del curso: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
@@ -144,54 +290,6 @@ public class CursoController {
 	}
 
 	/**
-	 * Función para obtener la fecha de creación del curso
-	 * 
-	 * @param id ID del curso
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/getFechaCreacionCurso/{id}")
-	public ResponseEntity<?> getFechaCreacionCurso(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			Date fecha = this.cursoService.getFechaCreacionCurso(id);
-			response = fecha;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException ex) {
-			return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (Exception e) {
-			response = "Error en obtener la fecha del curso: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para obtener las clases del curso
-	 * 
-	 * @param id ID del curso
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/getClasesDelCurso/{id}")
-	public ResponseEntity<?> getClasesDelCurso(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			List<Clase> clases = this.cursoService.getClasesDelCurso(id);
-			if (clases.isEmpty()) {
-				response = "Curso no encontrado";
-				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
-			}
-			List<ClaseDTO> clasesDTO = new ArrayList<>();
-			for (Clase clase : clases) {
-				clasesDTO.add(this.cursoUtil.claseToClaseDTO(clase));
-			}
-			response = clasesDTO;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (Exception e) {
-			response = "Error en obtener las clases del curso: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
 	 * Función para obtener los planes del curso
 	 * 
 	 * @param id ID del curso
@@ -216,6 +314,8 @@ public class CursoController {
 		}
 	}
 
+	/* Parte de gestión de clases */
+
 	/**
 	 * Función para obtener el precio del curso
 	 * 
@@ -233,132 +333,6 @@ public class CursoController {
 			return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
 		} catch (Exception e) {
 			response = "Error en obtener el precio del curso: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para actualizar el curso
-	 * 
-	 * @param curso Curso a actualizar
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PreAuthorize("hasAnyRole('PROF', 'ADMIN')")
-	@PutMapping("/update")
-	public ResponseEntity<?> updateCurso(@RequestBody CursoDTO cursoDTO) {
-		Object response = new Object();
-		try {
-
-			response = this.cursoUtil
-					.cursoToCursoDTO(this.cursoService.updateCurso(this.cursoUtil.cursoDTOToCurso(cursoDTO)));
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (NotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (InternalComunicationException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.FAILED_DEPENDENCY);
-		} catch (InternalServerException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (RepositoryException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_MODIFIED);
-		}
-	}
-
-	/**
-	 * Función para eliminar el curso
-	 * 
-	 * @param id ID del curso
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PreAuthorize("hasAnyRole('PROF', 'ADMIN')")
-	@DeleteMapping("/delete/{id}")
-	public ResponseEntity<?> deleteCurso(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			this.cursoService.deleteCurso(id);
-			response = "Curso eliminado con éxito!!!";
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (RuntimeException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (Exception e) {
-			response = "Error en eliminar el curso: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/* Parte de gestión de clases */
-
-	/**
-	 * Función para obtener la clase del curso
-	 * 
-	 * @param idCurso ID del curso
-	 * @param idClase ID de la clase
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
-	@GetMapping("/{idCurso}/getClaseForId/{idClase}")
-	public ResponseEntity<?> getClaseForId(@PathVariable Long idCurso, @PathVariable Long idClase) {
-		try {
-			Curso curso = this.cursoService.getCurso(idCurso);
-			List<Clase> clases = curso.getClasesCurso();
-
-			// Buscar la clase usando stream
-			Optional<Clase> claseOpt = clases.stream()
-					.filter(c -> c.getIdClase().equals(idClase))
-					.findFirst();
-
-			return claseOpt
-					.<ResponseEntity<?>>map(clase -> ResponseEntity.ok(this.cursoUtil.claseToClaseDTO(clase)))
-					.orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-							.body("Clase no encontrada"));
-
-		} catch (EntityNotFoundException ex) {
-			return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
-		} catch (Exception e) {
-			String mensaje = "Error al encontrar la clase: " + e.getMessage();
-			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(mensaje);
-		}
-	}
-
-	/**
-	 * Función para eliminar la clase del curso
-	 * 
-	 * @param idCurso ID del curso
-	 * @param idClase ID de la clase
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PreAuthorize("hasAnyRole('PROF', 'ADMIN')")
-	@DeleteMapping("/{idCurso}/deleteClase/{idClase}")
-	public ResponseEntity<?> deleteClase(@PathVariable Long idCurso, @PathVariable Long idClase) {
-		Object response = new Object();
-		try {
-			Curso curso = this.cursoService.getCurso(idCurso);
-			List<Clase> clases = curso.getClasesCurso();
-			Clase eliminada = null;
-			for (int i = 0; i < clases.size(); i++) {
-				if (eliminada != null) {
-					clases.get(i).setPosicionClase(clases.get(i).getPosicionClase() - 1);
-				} else {
-					if (clases.get(i).getIdClase().equals(idClase)) {
-						eliminada = clases.get(i);
-					}
-				}
-			}
-			if (eliminada != null) {
-				clases.remove(eliminada);
-				curso.setClasesCurso(clases);
-				this.cursoService.updateCurso(curso);
-				this.cursoService.deleteClase(eliminada);
-				response = "Clase eliminada con exito!!!";
-				return new ResponseEntity<>(response, HttpStatus.OK);
-			}
-			response = "Clase no encontrada";
-			return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
-		} catch (EntityNotFoundException ex) {
-			return new ResponseEntity<>(ex.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (Exception e) {
-			response = "Error en borrar la clase: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
@@ -395,6 +369,32 @@ public class CursoController {
 		} catch (Exception e) {
 			response = "Error en subir el video: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para actualizar el curso
+	 * 
+	 * @param curso Curso a actualizar
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PreAuthorize("hasAnyRole('PROF', 'ADMIN')")
+	@PutMapping("/update")
+	public ResponseEntity<?> updateCurso(@RequestBody CursoDTO cursoDTO) {
+		Object response = new Object();
+		try {
+
+			response = this.cursoUtil
+					.cursoToCursoDTO(this.cursoService.updateCurso(this.cursoUtil.cursoDTOToCurso(cursoDTO)));
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (NotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (InternalComunicationException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.FAILED_DEPENDENCY);
+		} catch (InternalServerException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (RepositoryException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_MODIFIED);
 		}
 	}
 }

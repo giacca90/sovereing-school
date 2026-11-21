@@ -62,7 +62,7 @@ export class EditorCursoComponent implements OnInit, OnDestroy, CanComponentDeac
 	 * @returns {boolean} True si puede desactivarse, false en caso contrario.
 	 */
 	canDeactivate(): boolean {
-		if (this.streamingService.emitiendo) {
+		if (this.streamingService.emitiendo()) {
 			return confirm('Estás emitiendo. ¿Seguro que quieres salir?');
 		}
 		if (this.editado()) {
@@ -77,7 +77,7 @@ export class EditorCursoComponent implements OnInit, OnDestroy, CanComponentDeac
 	 */
 	@HostListener('window:beforeunload', ['$event'])
 	unloadNotification($event: BeforeUnloadEvent) {
-		if (this.streamingService.emitiendo || this.editado()) {
+		if (this.streamingService.emitiendo() || this.editado()) {
 			$event.preventDefault();
 		}
 	}
@@ -87,8 +87,8 @@ export class EditorCursoComponent implements OnInit, OnDestroy, CanComponentDeac
 	 */
 	ngOnInit(): void {
 		if (this.idCurso === 0) {
-			if (this.loginService.usuario) {
-				this.curso.set(new Curso(0, '', [this.loginService.usuario.idUsuario], '', '', new Date(), [], [], '', 0));
+			if (this.loginService.usuario()) {
+				this.curso.set(new Curso(0, '', [this.loginService.usuario()!.idUsuario], '', '', new Date(), [], [], '', 0));
 			} else {
 				console.error('No hay usuario logueado');
 				this.router.navigate(['/']);
@@ -226,6 +226,9 @@ export class EditorCursoComponent implements OnInit, OnDestroy, CanComponentDeac
 
 	compruebaCambios() {
 		this.cursoService.getCurso(this.curso()!.idCurso).then((curso) => {
+			console.log('CompruebaCambios: ', curso);
+			console.log('CompruebaCambios: ', this.curso());
+
 			this.editado.set(JSON.stringify(this.curso()) !== JSON.stringify(curso));
 		});
 	}
@@ -235,11 +238,8 @@ export class EditorCursoComponent implements OnInit, OnDestroy, CanComponentDeac
 			this.cursoService.updateCurso(this.curso()).subscribe({
 				next: (success: Curso) => {
 					if (success) {
-						this.initService.carga();
+						//this.initService.carga();
 						this.editado.set(false);
-						if (this.idCurso == 0) {
-							this.cursoService.cursos.update((cursos) => [...cursos, success]);
-						}
 						this.router.navigate(['/cursosUsuario']);
 					} else {
 						console.error('Falló la actualización del curso en editor-curso');

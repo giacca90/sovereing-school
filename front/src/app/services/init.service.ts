@@ -105,10 +105,10 @@ export class InitService {
 	public async cargarUsuario() {
 		try {
 			const usuario = await firstValueFrom(this.http.get<Usuario | null>(this.apiUrl + '/auth', { headers: this.headers, withCredentials: true }));
-			this.loginService.usuario = usuario;
+			this.loginService.usuario.set(usuario);
 		} catch (err) {
 			console.warn('[InitService] Error al obtener usuario desde /auth:', err);
-			this.loginService.usuario = null;
+			this.loginService.usuario.set(null);
 		}
 	}
 

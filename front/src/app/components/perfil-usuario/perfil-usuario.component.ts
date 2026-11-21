@@ -31,7 +31,7 @@ export class PerfilUsuarioComponent implements OnDestroy {
 		private readonly usuarioService: UsuariosService,
 		private readonly initService: InitService,
 	) {
-		this.usuario = structuredClone(this.loginService.usuario);
+		this.usuario = structuredClone(this.loginService.usuario());
 	}
 
 	/**
@@ -61,7 +61,7 @@ export class PerfilUsuarioComponent implements OnDestroy {
 	async save() {
 		// Verifica si hay cambios en el usuario o la foto principal
 		const fotoPrincipalUrl = this.usuario?.fotoUsuario[this.selectedFotoIndex];
-		if (JSON.stringify(this.usuario) !== JSON.stringify(this.loginService.usuario) || fotoPrincipalUrl !== this.loginService.usuario?.fotoUsuario[0]) {
+		if (JSON.stringify(this.usuario) !== JSON.stringify(this.loginService.usuario()) || fotoPrincipalUrl !== this.loginService.usuario()?.fotoUsuario[0]) {
 			const savePromises: Promise<void>[] = []; // Almacena las promesas de guardado
 			// Si hay fotos para procesar
 			if (this.fotos.size > 0) {
@@ -105,9 +105,9 @@ export class PerfilUsuarioComponent implements OnDestroy {
 	 * Envía la actualización del usuario al servidor.
 	 */
 	actualizaUsuario() {
-		const temp: Usuario | null = structuredClone(this.loginService.usuario);
+		const temp: Usuario | null = structuredClone(this.loginService.usuario());
 		if (!temp) return;
-		if (this.usuario?.fotoUsuario && this.loginService.usuario?.fotoUsuario !== undefined) {
+		if (this.usuario?.fotoUsuario && this.loginService.usuario()?.fotoUsuario !== undefined) {
 			let fotoPrincipal: string = this.usuario.fotoUsuario[this.selectedFotoIndex];
 			if (fotoPrincipal !== this.usuario.fotoUsuario[0]) {
 				const f: string[] = [];

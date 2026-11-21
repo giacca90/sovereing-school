@@ -15,7 +15,7 @@ export class GuestGuard implements CanActivate {
 
 	canActivate(): boolean {
 		if (isPlatformServer(this.platformId)) return false;
-		if (!this.loginService.usuario) {
+		if (!this.loginService.usuario()) {
 			this.router.navigate(['/']);
 			return false;
 		}

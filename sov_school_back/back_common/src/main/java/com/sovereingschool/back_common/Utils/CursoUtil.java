@@ -21,102 +21,102 @@ import com.sovereingschool.back_common.Repositories.UsuarioRepository;
 @Component
 public class CursoUtil {
 
-        private UsuarioRepository usuarioRepo;
-        private PlanRepository planRepo;
+	private UsuarioRepository usuarioRepo;
+	private PlanRepository planRepo;
 
-        private Logger logger = LoggerFactory.getLogger(CursoUtil.class);
+	private Logger logger = LoggerFactory.getLogger(CursoUtil.class);
 
-        public CursoUtil(UsuarioRepository usuarioRepo, PlanRepository planRepo) {
-                this.usuarioRepo = usuarioRepo;
-                this.planRepo = planRepo;
-        }
+	public CursoUtil(UsuarioRepository usuarioRepo, PlanRepository planRepo) {
+		this.usuarioRepo = usuarioRepo;
+		this.planRepo = planRepo;
+	}
 
-        public Curso cursoDTOToCurso(CursoDTO cursoDTO) throws NotFoundException {
+	public Clase claseDTOToClase(ClaseDTO claseDTO) {
+		Clase clase = new Clase();
+		clase.setIdClase(claseDTO.idClase());
+		clase.setNombreClase(claseDTO.nombreClase());
+		clase.setDescripcionClase(claseDTO.descripcionClase());
+		clase.setContenidoClase(claseDTO.contenidoClase());
+		clase.setTipoClase(claseDTO.tipoClase());
+		clase.setDireccionClase(claseDTO.direccionClase());
+		clase.setPosicionClase(claseDTO.posicionClase());
 
-                // Profesores → lista mutable
-                List<Usuario> profesores = new ArrayList<>();
-                for (Long idProfesor : cursoDTO.profesoresCurso()) {
-                        profesores.add(
-                                        this.usuarioRepo.findById(idProfesor)
-                                                        .orElseThrow(() -> {
-                                                                logger.error("Error al obtener el profesor con ID {}",
-                                                                                idProfesor);
-                                                                return new NotFoundException(
-                                                                                "Error al obtener el profesor con ID "
-                                                                                                + idProfesor);
-                                                        }));
-                }
+		// El curso se asigna LUEGO en creaClasesCurso()
+		clase.setCursoClase(null);
 
-                // Clases → ¡importantísimo! convertir a lista MUTABLE
-                List<Clase> clases = cursoDTO.clasesCurso().stream()
-                                .map(this::claseDTOToClase)
-                                .collect(Collectors.toCollection(ArrayList::new)); // 🔥 LISTA MUTABLE 🔥
+		return clase;
+	}
 
-                // Planes → lista mutable también
-                List<Plan> planes = cursoDTO.planesCurso().stream()
-                                .map(idPlan -> this.planRepo.findById(idPlan).orElse(null))
-                                .collect(Collectors.toCollection(ArrayList::new));
+	public ClaseDTO claseToClaseDTO(Clase clase) {
+		return new ClaseDTO(
+				clase.getIdClase(),
+				clase.getNombreClase(),
+				clase.getDescripcionClase(),
+				clase.getContenidoClase(),
+				clase.getTipoClase(),
+				clase.getDireccionClase(),
+				clase.getPosicionClase(),
+				clase.getCursoClase() != null ? clase.getCursoClase().getIdCurso() : null); // Check
+																							// para null
+	}
 
-                return new Curso(
-                                cursoDTO.idCurso(),
-                                cursoDTO.nombreCurso(),
-                                profesores,
-                                cursoDTO.fechaPublicacionCurso(),
-                                clases,
-                                planes,
-                                cursoDTO.descripcionCorta(),
-                                cursoDTO.descripcionLarga(),
-                                cursoDTO.imagenCurso(),
-                                cursoDTO.precioCurso());
-        }
+	public Curso cursoDTOToCurso(CursoDTO cursoDTO) throws NotFoundException {
 
-        public Clase claseDTOToClase(ClaseDTO claseDTO) {
-                Clase clase = new Clase();
-                clase.setIdClase(claseDTO.idClase());
-                clase.setNombreClase(claseDTO.nombreClase());
-                clase.setDescripcionClase(claseDTO.descripcionClase());
-                clase.setContenidoClase(claseDTO.contenidoClase());
-                clase.setTipoClase(claseDTO.tipoClase());
-                clase.setDireccionClase(claseDTO.direccionClase());
-                clase.setPosicionClase(claseDTO.posicionClase());
+		// Profesores → lista mutable
+		List<Usuario> profesores = new ArrayList<>();
+		for (Long idProfesor : cursoDTO.profesoresCurso()) {
+			profesores.add(
+					this.usuarioRepo.findById(idProfesor)
+							.orElseThrow(() -> {
+								logger.error("Error al obtener el profesor con ID {}",
+										idProfesor);
+								return new NotFoundException(
+										"Error al obtener el profesor con ID "
+												+ idProfesor);
+							}));
+		}
 
-                // El curso se asigna LUEGO en creaClasesCurso()
-                clase.setCursoClase(null);
+		// Clases → ¡importantísimo! convertir a lista MUTABLE
+		List<Clase> clases = cursoDTO.clasesCurso().stream()
+				.map(this::claseDTOToClase)
+				.collect(Collectors.toCollection(ArrayList::new)); // 🔥 LISTA MUTABLE 🔥
 
-                return clase;
-        }
+		// Planes → lista mutable también
+		List<Plan> planes = cursoDTO.planesCurso().stream()
+				.map(idPlan -> this.planRepo.findById(idPlan).orElse(null))
+				.collect(Collectors.toCollection(ArrayList::new));
 
-        public CursoDTO cursoToCursoDTO(Curso curso) {
-                return new CursoDTO(
-                                curso.getIdCurso(),
-                                curso.getNombreCurso(),
-                                curso.getProfesoresCurso() != null
-                                                ? curso.getProfesoresCurso().stream().map(Usuario::getIdUsuario)
-                                                                .toList()
-                                                : List.of(),
-                                curso.getFechaPublicacionCurso(),
-                                curso.getClasesCurso() != null
-                                                ? curso.getClasesCurso().stream().map(this::claseToClaseDTO).toList()
-                                                : List.of(),
-                                curso.getPlanesCurso() != null
-                                                ? curso.getPlanesCurso().stream().map(Plan::getIdPlan).toList()
-                                                : List.of(),
-                                curso.getDescripcionCorta(),
-                                curso.getDescripcionLarga(),
-                                curso.getImagenCurso(),
-                                curso.getPrecioCurso());
-        }
+		return new Curso(
+				cursoDTO.idCurso(),
+				cursoDTO.nombreCurso(),
+				profesores,
+				cursoDTO.fechaPublicacionCurso(),
+				clases,
+				planes,
+				cursoDTO.descripcionCorta(),
+				cursoDTO.descripcionLarga(),
+				cursoDTO.imagenCurso(),
+				cursoDTO.precioCurso());
+	}
 
-        public ClaseDTO claseToClaseDTO(Clase clase) {
-                return new ClaseDTO(
-                                clase.getIdClase(),
-                                clase.getNombreClase(),
-                                clase.getDescripcionClase(),
-                                clase.getContenidoClase(),
-                                clase.getTipoClase(),
-                                clase.getDireccionClase(),
-                                clase.getPosicionClase(),
-                                clase.getCursoClase() != null ? clase.getCursoClase().getIdCurso() : null); // Check
-                                                                                                            // para null
-        }
+	public CursoDTO cursoToCursoDTO(Curso curso) {
+		return new CursoDTO(
+				curso.getIdCurso(),
+				curso.getNombreCurso(),
+				curso.getProfesoresCurso() != null
+						? curso.getProfesoresCurso().stream().map(Usuario::getIdUsuario)
+								.toList()
+						: List.of(),
+				curso.getFechaPublicacionCurso(),
+				curso.getClasesCurso() != null
+						? curso.getClasesCurso().stream().map(this::claseToClaseDTO).toList()
+						: List.of(),
+				curso.getPlanesCurso() != null
+						? curso.getPlanesCurso().stream().map(Plan::getIdPlan).toList()
+						: List.of(),
+				curso.getDescripcionCorta(),
+				curso.getDescripcionLarga(),
+				curso.getImagenCurso(),
+				curso.getPrecioCurso());
+	}
 }

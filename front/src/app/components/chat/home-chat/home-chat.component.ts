@@ -30,10 +30,10 @@ export class HomeChatComponent {
 		private readonly chatService: ChatService,
 	) {
 		afterNextRender(() => {
-			if (this.loginService.usuario) {
+			if (this.loginService.usuario()) {
 				this.chatService.initSubject.subscribe({
 					next: (init: InitChatUsuario | null) => {
-						if (init?.mensajes && init.cursos && init.idUsuario === this.loginService.usuario?.idUsuario) {
+						if (init?.mensajes && init.cursos && init.idUsuario === this.loginService.usuario()?.idUsuario) {
 							this.chats.set(init.mensajes);
 							this.cursos.set(init.cursos);
 						}

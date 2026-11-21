@@ -3,7 +3,7 @@
 	<div #audioLevel id="audio-level"></div>
 </div>
 @if (emitiendo()) {
-	<p>Tiempo de grabación: {{ tiempoGrabacion }}</p>
+	<p>Tiempo de grabación: {{ tiempoGrabacion() }}</p>
 }
 <p id="statusOBS">{{ status() }}</p>
 

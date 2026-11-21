@@ -19,8 +19,8 @@ import { EditorVideoComponent } from './editor-video/editor-video.component';
 	styleUrl: './editor-clase.component.css',
 })
 export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
-	clase = model<Clase | null>(null);
-	curso = model<Curso | null>(null);
+	curso = model<Curso | null>();
+	clase = model<Clase>();
 	claseGuardada = output<boolean>();
 	private readonly subscriptions: Subscription[] = new Array<Subscription>();
 	private readonly navControl: Subscription = new Subscription();
@@ -152,17 +152,11 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 			};
 		});
 
-		const cursoActual = this.curso();
-		if (!cursoActual) return;
-
-		// 2. Extraemos el array con un fallback seguro para que TS se quede tranquilo
-		const clases = cursoActual.clasesCurso ?? [];
-
 		this.clase.update((clase) => {
 			if (!clase) return clase;
 			return {
 				...clase,
-				posicionClase: clases.length + 1,
+				posicionClase: this.curso()!.clasesCurso!.length + 1,
 			};
 		});
 	}
@@ -187,7 +181,13 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 
 			// Opcional pero recomendado: actualizamos la señal del curso
 			// para que Angular detecte el cambio de referencia en el array
-			this.curso.update((c) => (c ? { ...c, clasesCurso } : c));
+			this.curso.update((c) => {
+				if (!c) return c;
+				return {
+					...c,
+					clasesCurso,
+				};
+			});
 		}
 	}
 	/**
@@ -195,14 +195,27 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 	 */
 	async procesarClasePorTipo(): Promise<void> {
 		if (this.clase()?.tipoClase === 0) {
-			this.curso()?.clasesCurso?.push(this.clase()!);
+			let curso = this.curso();
+			console.log(curso);
+			if (this.clase()!.idClase === 0) {
+				this.curso.update((c) => {
+					if (!c) return c;
+					return {
+						...c,
+						clasesCurso: [...(c.clasesCurso ?? []), this.clase()!],
+					};
+				});
+			}
+			curso = this.curso();
+			console.log(this.curso);
+
 			if (this.clase()?.cursoClase === 0) {
 				this.close();
 				return;
 			}
 
 			try {
-				const success = await firstValueFrom(this.cursoService.updateCurso(this.curso()));
+				const success = await firstValueFrom(this.cursoService.updateCurso(this.curso()!));
 				if (!success) {
 					console.error('Falló la actualización del curso en editor-clase');
 				}
@@ -218,6 +231,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 		if (!this.readyService) {
 			const actual = await this.cursoService.getCurso(this.curso()!.idCurso, true);
 			Object.assign(this.curso, actual);
+			this.curso.set(actual);
 			this.close();
 		}
 	}
@@ -243,7 +257,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 				};
 			});
 			this.subscriptions.push(
-				this.cursoService.updateCurso(this.curso()).subscribe({
+				this.cursoService.updateCurso(this.curso()!).subscribe({
 					next: (success: Curso) => {
 						if (!success) {
 							console.error('Falló la actualización del curso en editor-clase');
@@ -410,7 +424,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 			});
 		}
 
-		const fotos = this.loginService.usuario?.fotoUsuario ?? [];
+		const fotos = this.loginService.usuario()?.fotoUsuario ?? [];
 
 		for (const url of fotos) {
 			console.log('📸 Foto del usuario:', url);
@@ -449,7 +463,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 		console.log('📸 Emitiendo WebOBS');
 		if (mediaStream === null) {
 			console.log('📸 mediastream no null');
-			if (this.streamingService.emitiendo) {
+			if (this.streamingService.emitiendo()) {
 				console.log('emitiendo true');
 				console.log('📸 Stream de la webcam terminado');
 				this.streamingService.detenerWebOBS();
@@ -486,27 +500,32 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 				direccionClase: this.streamingService.streamId ?? '', // Si es null, pasa a ser ''
 			};
 		});
-		const clasesCurso = this.curso()?.clasesCurso;
-		if (!clasesCurso) {
-			this.curso.update((curso) => {
-				if (!curso) return curso;
-				return {
-					...curso,
-					clasesCurso: new Array<Clase>(),
-				};
-			});
+		const cursoActual = this.curso();
+		if (!cursoActual) return;
+		const clasesCurso = [...(cursoActual.clasesCurso ?? [])];
+		const claseActual = this.clase();
+		if (!claseActual) return;
+
+		if (claseActual.idClase === 0) {
+			claseActual.posicionClase = clasesCurso.length + 1;
+			clasesCurso.push(claseActual);
+		} else {
+			const idx = clasesCurso.findIndex((c) => c.idClase === claseActual.idClase);
+			if (idx !== -1) {
+				clasesCurso[idx] = { ...claseActual };
+			} else {
+				clasesCurso.push(claseActual);
+			}
 		}
-		if (this.curso()?.clasesCurso) {
-			this.clase.update((clase) => {
-				if (!clase) return clase;
-				return {
-					...clase,
-					posicionClase: this.curso()!.clasesCurso!.length + 1,
-				};
-			});
-		}
-		clasesCurso?.push(this.clase()!);
-		this.cursoService.updateCurso(this.curso()).subscribe({
+
+		this.curso.update((curso) => {
+			if (!curso) return curso;
+			return {
+				...curso,
+				clasesCurso,
+			};
+		});
+		this.cursoService.updateCurso(this.curso()!).subscribe({
 			next: (success: Curso | null) => {
 				if (!success) {
 					console.error('Falló la actualización del curso en emitirOBS');
@@ -545,7 +564,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 					break;
 
 				case 'status':
-					this.streamingService.status = message;
+					this.streamingService.status.set(message);
 					break;
 
 				default:
@@ -562,7 +581,6 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 	 * @param streamUrl {string | null} URL del stream de la webcam.
 	 */
 	async emiteOBS(streamUrl: string | null) {
-		// Puede ser la señal de que se acaba de emitir, o que no se ha recibido ninguna URL
 		if (streamUrl === null) {
 			console.error('No se pudo obtener la URL del servidor');
 			this.readyComponent = false;
@@ -583,28 +601,6 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 		this.readyComponent = true;
 
 		try {
-			this.clase.update((clase) => {
-				if (!clase) return clase;
-				return {
-					...clase,
-					direccionClase: streamUrl,
-				};
-			});
-			this.curso.update((curso) => {
-				if (!curso) return curso;
-				return {
-					...curso,
-					clasesCurso: curso.clasesCurso ?? [],
-				};
-			});
-
-			this.clase.update((clase) => {
-				if (!clase) return clase;
-				return {
-					...clase,
-					posicionClase: this.curso()!.clasesCurso!.length + 1,
-				};
-			});
 			const url = this.streamingService.rtmpUrl;
 			if (url) {
 				this.clase.update((clase) => {
@@ -612,6 +608,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 					return {
 						...clase,
 						direccionClase: url.substring(url.lastIndexOf('/') + 1),
+						posicionClase: this.curso()!.clasesCurso!.length + 1,
 					};
 				});
 			}
@@ -620,15 +617,17 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 				if (!curso) return curso;
 				return {
 					...curso,
-					clasesCurso: curso.clasesCurso ?? [],
+					clasesCurso: [...curso.clasesCurso!, this.clase()!],
 				};
 			});
-			this.cursoService.updateCurso(this.curso()).subscribe({
+
+			this.cursoService.updateCurso(this.curso()!).subscribe({
 				next: (success: Curso | null) => {
 					if (!success) {
 						console.error('Falló la actualización del curso en emitirOBS');
 						return;
 					}
+					this.curso.set(success);
 					Object.assign(this.curso, success);
 					this.streamingService.emitirOBS();
 				},

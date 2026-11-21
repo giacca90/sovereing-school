@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, input, model, output, viewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, input, linkedSignal, output, viewChild } from '@angular/core';
 import Player from 'video.js/dist/types/player';
 import { Clase } from '../../../../models/Clase';
 
@@ -9,7 +9,13 @@ import { Clase } from '../../../../models/Clase';
 	styleUrl: './editor-video.component.css',
 })
 export class EditorVideoComponent implements AfterViewInit {
-	clase = model<Clase | null>(null);
+	claseInput = input.required<Clase | null>({ alias: 'clase' });
+	clase = linkedSignal({
+		source: this.claseInput,
+		computation: (clase) => ({
+			...clase,
+		}),
+	});
 	isUploading = input<boolean>();
 	videoSeleccionado = output<File>();
 
@@ -29,7 +35,9 @@ export class EditorVideoComponent implements AfterViewInit {
 	 * Inicializa el reproductor de video después de que la vista ha sido inicializada.
 	 */
 	ngAfterViewInit(): void {
-		if (!this.clase()?.direccionClase) return;
+		if (!this.clase()?.direccionClase) {
+			return;
+		}
 
 		console.log('📡 Cargando video desde:', this.clase()!.direccionClase);
 

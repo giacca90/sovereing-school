@@ -66,47 +66,6 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
     }
 
     /**
-     * Función para establecer la conexión
-     * 
-     * @param session WebSocketSession con la conexión
-     */
-    @Override
-    public void afterConnectionEstablished(WebSocketSession session) {
-        try {
-            String error = (String) session.getAttributes().get("Error");
-            if (error != null) {
-                session.sendMessage(new TextMessage("{\"type\":\"auth\",\"message\":\"" + error + "\"}"));
-                session.close(CloseStatus.POLICY_VIOLATION);
-                return;
-            }
-
-            Authentication auth = (Authentication) session.getAttributes().get("Auth");
-            if (!isAuthorized(auth)) {
-                logger.error("Acceso denegado: usuario no autorizado");
-                session.sendMessage(new TextMessage(
-                        "{\"type\":\"auth\",\"message\":\"" + "Acceso denegado: usuario no autorizado" + "\"}"));
-                session.close(CloseStatus.POLICY_VIOLATION);
-                return;
-            }
-
-            sessions.put(session.getId(), session);
-            String username = (String) session.getAttributes().get("username");
-            logger.info("Conexión establecida en OBS para el usuario: {}", username);
-        } catch (Exception e) {
-            logger.error("Error en enviar el mensaje de error en OBS: {}", e.getMessage());
-            try {
-                session.close(CloseStatus.SERVER_ERROR);
-            } catch (IOException ex) {
-                logger.error("Error en cerrar la conexión: {}", ex.getMessage());
-            } finally {
-                if (session.getId() != null) {
-                    sessions.remove(session.getId());
-                }
-            }
-        }
-    }
-
-    /**
      * Función para cerrar la conexión
      * 
      * @param session WebSocketSession con la conexión
@@ -164,6 +123,45 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
     }
 
     /**
+     * Función para establecer la conexión
+     * 
+     * @param session WebSocketSession con la conexión
+     */
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) {
+        try {
+            String error = (String) session.getAttributes().get("Error");
+            if (error != null) {
+                session.sendMessage(new TextMessage("{\"type\":\"auth\",\"message\":\"" + error + "\"}"));
+                session.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+
+            Authentication auth = (Authentication) session.getAttributes().get("Auth");
+            if (!isAuthorized(auth)) {
+                logger.error("Acceso denegado: usuario no autorizado");
+                session.sendMessage(new TextMessage(
+                        "{\"type\":\"auth\",\"message\":\"" + "Acceso denegado: usuario no autorizado" + "\"}"));
+                session.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+
+            sessions.put(session.getId(), session);
+            String username = (String) session.getAttributes().get("username");
+            logger.info("Conexión establecida en OBS para el usuario: {}", username);
+        } catch (Exception e) {
+            logger.error("Error en enviar el mensaje de error en OBS: {}", e.getMessage());
+            try {
+                session.close(CloseStatus.SERVER_ERROR);
+            } catch (IOException ex) {
+                logger.error("Error en cerrar la conexión: {}", ex.getMessage());
+            } finally {
+                sessions.remove(session.getId());
+            }
+        }
+    }
+
+    /**
      * Función para iniciar la previsualización del flujo de RTMP
      * 
      * @param rtmpUrl
@@ -188,7 +186,7 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
         List<String> ffmpegCommand = List.of(
                 "ffmpeg",
                 "-vaapi_device", "/dev/dri/renderD128", // Dispositivo VAAPI
-                "-re",
+                // "-re",
                 "-i", rtmpUrl,
                 "-vf", "format=nv12,hwupload", // Filtro para VAAPI
                 "-c:v", "h264_vaapi", // Codificador VAAPI
@@ -207,6 +205,7 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
                 "-g", "10",
                 previewDir + "/" + previewId + ".m3u8");
 
+        System.out.println("Comando FFMpeg Preview: " + ffmpegCommand);
         ProcessBuilder processBuilder = new ProcessBuilder(ffmpegCommand);
         processBuilder.redirectErrorStream(true);
         Process process = processBuilder.start();
@@ -230,38 +229,64 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
     }
 
     /**
-     * Función para manejar los mensajes de texto
+     * Función para extraer el ID del streaming
      * 
-     * @param session WebSocketSession con la conexión
-     * @param message TextMessage con el mensaje
-     * @throws Exception
+     * @param payload String con el payload
+     * @return String con el ID del streaming
      */
-    @Override
-    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
-        try {
-            String payload = message.getPayload();
-
-            // 🔹 Parsear JSON usando Jackson
-            ObjectMapper mapper = new ObjectMapper();
-            JsonNode node = mapper.readTree(payload);
-            String type = node.path("type").asText("unknown"); // Por defecto 'unknown'
-
-            switch (type) {
-                case "request_rtmp_url" -> handleRequestRtmpUrl(session);
-                case "emitirOBS" -> handleEmitirOBS(session, payload);
-                case "detenerStreamOBS" -> handleDetenerStreamOBS(session, payload);
-                default -> sendMessage(session, "error", "Tipo de mensaje no reconocido: " + payload);
+    protected String extractStreamId(String payload) {
+        if (payload.contains("rtmpUrl")) {
+            ObjectMapper objectMapper = new ObjectMapper();
+            try {
+                JsonNode jsonNode = objectMapper.readTree(payload);
+                String streamURL = jsonNode.get("rtmpUrl").asText();
+                return streamURL.substring(streamURL.lastIndexOf("/") + 1);
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-
-        } catch (RuntimeException e) {
-            sendMessage(session, "error", e.getMessage());
-        } catch (Exception e) {
-            logger.error("Error en el manejo del mensaje en OBS: {}", e.getMessage());
-            sendMessage(session, "error", "Error en el manejo del mensaje en OBS: " + e.getMessage());
         }
+        return null;
     }
 
     // -------------------- Helpers --------------------
+
+    /**
+     * Función para detener el streaming
+     * 
+     * @param session WebSocketSession con la conexión
+     * @param payload String con el payload
+     */
+    protected void handleDetenerStreamOBS(WebSocketSession session, String payload) {
+        String streamId = extractStreamId(payload);
+        if (streamId != null) {
+            try {
+                this.streamingService.stopFFmpegProcessForUser(streamId);
+            } catch (RuntimeException | InternalServerException e) {
+                sendMessage(session, "error", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Función para emitir el streaming
+     * 
+     * @param session WebSocketSession con la conexión
+     * @param payload String con el payload
+     */
+    protected void handleEmitirOBS(WebSocketSession session, String payload) {
+        String streamId = extractStreamId(payload);
+        if (streamId == null) {
+            sendMessage(session, "error", "rtmpUrl no proporcionada");
+            return;
+        }
+
+        try {
+            this.startFFmpegProcessForUser(streamId, RTMP_DOCKER + streamId);
+            sendMessage(session, "start", " ");
+        } catch (Exception e) {
+            sendMessage(session, "error", e.getMessage());
+        }
+    }
 
     /**
      * Función para obtener el RTMP URL
@@ -296,106 +321,35 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
     }
 
     /**
-     * Función para emitir el streaming
+     * Función para manejar los mensajes de texto
      * 
      * @param session WebSocketSession con la conexión
-     * @param payload String con el payload
+     * @param message TextMessage con el mensaje
+     * @throws Exception
      */
-    protected void handleEmitirOBS(WebSocketSession session, String payload) {
-        String streamId = extractStreamId(payload);
-        if (streamId == null) {
-            sendMessage(session, "error", "rtmpUrl no proporcionada");
-            return;
-        }
-
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
         try {
-            this.startFFmpegProcessForUser(streamId, RTMP_DOCKER + streamId);
-            sendMessage(session, "start", " ");
-        } catch (Exception e) {
+            String payload = message.getPayload();
+
+            // 🔹 Parsear JSON usando Jackson
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode node = mapper.readTree(payload);
+            String type = node.path("type").asText("unknown"); // Por defecto 'unknown'
+
+            switch (type) {
+                case "request_rtmp_url" -> handleRequestRtmpUrl(session);
+                case "emitirOBS" -> handleEmitirOBS(session, payload);
+                case "detenerStreamOBS" -> handleDetenerStreamOBS(session, payload);
+                default -> sendMessage(session, "error", "Tipo de mensaje no reconocido: " + payload);
+            }
+
+        } catch (RuntimeException e) {
             sendMessage(session, "error", e.getMessage());
+        } catch (Exception e) {
+            logger.error("Error en el manejo del mensaje en OBS: {}", e.getMessage());
+            sendMessage(session, "error", "Error en el manejo del mensaje en OBS: " + e.getMessage());
         }
-    }
-
-    /**
-     * Función para detener el streaming
-     * 
-     * @param session WebSocketSession con la conexión
-     * @param payload String con el payload
-     */
-    protected void handleDetenerStreamOBS(WebSocketSession session, String payload) {
-        String streamId = extractStreamId(payload);
-        if (streamId != null) {
-            try {
-                this.streamingService.stopFFmpegProcessForUser(streamId);
-            } catch (RuntimeException | InternalServerException e) {
-                sendMessage(session, "error", e.getMessage());
-            }
-        }
-    }
-
-    /**
-     * Función para enviar un mensaje
-     * 
-     * @param session WebSocketSession con la conexión
-     * @param type    String con el tipo de mensaje
-     * @param message String con el mensaje
-     */
-    protected void sendMessage(WebSocketSession session, String type, String message) {
-        try {
-            String payload = String.format("{\"type\":\"%s\",\"message\":\"%s\"}", type, message);
-            session.sendMessage(new TextMessage(payload));
-        } catch (IOException e) {
-            logger.error("Error enviando mensaje WebSocket: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * Función para extraer el ID del streaming
-     * 
-     * @param payload String con el payload
-     * @return String con el ID del streaming
-     */
-    protected String extractStreamId(String payload) {
-        if (payload.contains("rtmpUrl")) {
-            ObjectMapper objectMapper = new ObjectMapper();
-            try {
-                JsonNode jsonNode = objectMapper.readTree(payload);
-                String streamURL = jsonNode.get("rtmpUrl").asText();
-                return streamURL.substring(streamURL.lastIndexOf("/") + 1);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Función para iniciar el proceso FFmpeg para un usuario
-     * 
-     * @param streamId ID del streaming
-     * @param rtmpUrl  URL del streaming
-     */
-    protected void startFFmpegProcessForUser(String streamId, String rtmpUrl) {
-        String sessionId = streamId.substring(streamId.lastIndexOf('_') + 1);
-        String userId = streamId.substring(0, streamId.lastIndexOf('_'));
-        if (ffmpegThreads.containsKey(sessionId)) {
-            logger.error("El proceso FFmpeg ya está corriendo para el usuario {}", userId);
-            throw new RuntimeException("El proceso FFmpeg ya está corriendo para el usuario " + userId);
-        }
-
-        // Usar el Executor para ejecutar el proceso FFmpeg en un hilo separado
-        executor.execute(() -> {
-            Thread currentThread = Thread.currentThread();
-            ffmpegThreads.put(sessionId, currentThread); // Añadir el hilo al mapa
-            try {
-                this.streamingService.startLiveStreamingFromStream(streamId, rtmpUrl, null);
-            } catch (Exception e) {
-                currentThread.interrupt();
-                ffmpegThreads.remove(sessionId);
-                logger.error("Error al iniciar FFmpeg para usuario {}: {}", userId, e.getMessage());
-                throw new RuntimeException("Error al iniciar FFmpeg para usuario " + userId + ": " + e.getMessage());
-            }
-        });
     }
 
     /**
@@ -461,5 +415,50 @@ public class OBSWebSocketHandler extends TextWebSocketHandler {
         } catch (IOException e) {
             logger.error("Error al buscar la carpeta: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Función para enviar un mensaje
+     * 
+     * @param session WebSocketSession con la conexión
+     * @param type    String con el tipo de mensaje
+     * @param message String con el mensaje
+     */
+    protected void sendMessage(WebSocketSession session, String type, String message) {
+        try {
+            String payload = String.format("{\"type\":\"%s\",\"message\":\"%s\"}", type, message);
+            session.sendMessage(new TextMessage(payload));
+        } catch (IOException e) {
+            logger.error("Error enviando mensaje WebSocket: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Función para iniciar el proceso FFmpeg para un usuario
+     * 
+     * @param streamId ID del streaming
+     * @param rtmpUrl  URL del streaming
+     */
+    protected void startFFmpegProcessForUser(String streamId, String rtmpUrl) {
+        String sessionId = streamId.substring(streamId.lastIndexOf('_') + 1);
+        String userId = streamId.substring(0, streamId.lastIndexOf('_'));
+        if (ffmpegThreads.containsKey(sessionId)) {
+            logger.error("El proceso FFmpeg ya está corriendo para el usuario {}", userId);
+            throw new RuntimeException("El proceso FFmpeg ya está corriendo para el usuario " + userId);
+        }
+
+        // Usar el Executor para ejecutar el proceso FFmpeg en un hilo separado
+        executor.execute(() -> {
+            Thread currentThread = Thread.currentThread();
+            ffmpegThreads.put(sessionId, currentThread); // Añadir el hilo al mapa
+            try {
+                this.streamingService.startLiveStreamingFromStream(streamId, rtmpUrl, null);
+            } catch (Exception e) {
+                currentThread.interrupt();
+                ffmpegThreads.remove(sessionId);
+                logger.error("Error al iniciar FFmpeg para usuario {}: {}", userId, e.getMessage());
+                throw new RuntimeException("Error al iniciar FFmpeg para usuario " + userId + ": " + e.getMessage());
+            }
+        });
     }
 }

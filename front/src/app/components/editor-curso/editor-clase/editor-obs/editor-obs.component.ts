@@ -20,7 +20,7 @@ export class EditorObsComponent implements AfterViewInit, OnDestroy {
 	isBrowser: boolean;
 	player: any;
 	rutaOBS: string = '';
-	tiempoGrabacion: string = '00:00:00';
+	tiempoGrabacion = signal<string>('00:00:00');
 
 	rtmpServer = signal<string>('');
 	rtmpKey: string = '';
@@ -229,7 +229,7 @@ export class EditorObsComponent implements AfterViewInit, OnDestroy {
 		const updateTimer = () => {
 			if (this.emitiendo()) {
 				tiempo += 1;
-				this.tiempoGrabacion = this.formatTime(tiempo);
+				this.tiempoGrabacion.set(this.formatTime(tiempo));
 			}
 			setTimeout(updateTimer, 1000);
 		};

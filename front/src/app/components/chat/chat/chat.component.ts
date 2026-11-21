@@ -207,9 +207,9 @@ export class ChatComponent implements OnDestroy {
 
 	navegaAlVideo(idCurso: number, idClase: number, momento?: number): void {
 		if (momento) {
-			this.router.navigate(['/repro', this.loginService.usuario?.idUsuario, idCurso, idClase], { queryParams: { momento } });
+			this.router.navigate(['/repro', this.loginService.usuario()?.idUsuario, idCurso, idClase], { queryParams: { momento } });
 		} else {
-			this.router.navigate(['/repro', this.loginService.usuario?.idUsuario, idCurso, idClase]);
+			this.router.navigate(['/repro', this.loginService.usuario()?.idUsuario, idCurso, idClase]);
 		}
 	}
 }
