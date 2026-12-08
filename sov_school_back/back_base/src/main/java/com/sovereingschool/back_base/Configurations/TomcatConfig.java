@@ -1,6 +1,7 @@
 package com.sovereingschool.back_base.Configurations;
 
 import org.apache.catalina.connector.Connector;
+import org.apache.coyote.http11.Http11NioProtocol;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
@@ -10,14 +11,24 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class TomcatConfig {
 
-    // Lee de application.properties, si no existe usa 8081 por defecto
     @Value("${server.http.port:8081}")
     private int httpPort;
+
+    @Value("${app.server.tomcat.threads.min-spare:2}")
+    private int minSpareThreads;
+
+    @Value("${app.server.tomcat.threads.max:30}")
+    private int maxThreads;
+
+    @Value("${app.server.tomcat.max-connections:200}")
+    private int maxConnections;
+
+    @Value("${app.server.tomcat.accept-count:25}")
+    private int acceptCount;
 
     @Bean
     public WebServerFactoryCustomizer<TomcatServletWebServerFactory> servletContainer() {
         return factory -> {
-            // Si el puerto es 0, Spring Tomcat entenderá que debe ser aleatorio
             if (httpPort >= 0) {
                 Connector httpConnector = new Connector(
                         org.springframework.boot.tomcat.TomcatWebServerFactory.DEFAULT_PROTOCOL);
@@ -26,6 +37,15 @@ public class TomcatConfig {
                 httpConnector.setSecure(false);
                 factory.addAdditionalConnectors(httpConnector);
             }
+
+            factory.addConnectorCustomizers(connector -> {
+                if (connector.getProtocolHandler() instanceof Http11NioProtocol protocol) {
+                    protocol.setMinSpareThreads(minSpareThreads);
+                    protocol.setMaxThreads(maxThreads);
+                    protocol.setMaxConnections(maxConnections);
+                    protocol.setAcceptCount(acceptCount);
+                }
+            });
         };
     }
 }

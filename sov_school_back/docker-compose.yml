@@ -76,11 +76,11 @@ services:
         env_file:
             - .env.back_base
         environment:
-            - JAVA_OPTS=-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC
-        deploy:
-            resources:
-                limits:
-                    memory: 350M # Tope estricto de RAM para el contenedor (JVM + Sistema operativo del contenedor)
+            - JAVA_OPTS=-Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:ThreadStackSize=512 -XX:+UseStringDeduplication
+        #        deploy:
+        #            resources:
+        #                limits:
+        #                    memory: 220M # Tope optimizado de RAM para el contenedor (JVM + Sistema operativo)
         ports:
             - "${BACK_BASE_PORT}:8080"
         expose:
@@ -104,11 +104,11 @@ services:
         env_file:
             - .env.back_chat
         environment:
-            - JAVA_OPTS=-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC
-        deploy:
-            resources:
-                limits:
-                    memory: 350M # Tope estricto de RAM para el contenedor (JVM + Sistema operativo del contenedor)
+            - JAVA_OPTS=-Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:ThreadStackSize=512 -XX:+UseStringDeduplication
+        #        deploy:
+        #            resources:
+        #                limits:
+        #                    memory: 220M # Tope optimizado de RAM para el contenedor (JVM + Sistema operativo)
 
         ports:
             - "${BACK_CHAT_PORT}:8070"
@@ -130,10 +130,10 @@ services:
         container_name: sovschool-back-stream
         env_file:
             - .env.back_stream
-        deploy:
-            resources:
-                limits:
-                    memory: 350M # Tope estricto de RAM para el contenedor (JVM + Sistema operativo del contenedor)
+        #        deploy:
+        #            resources:
+        #                limits:
+        #                    memory: 220M # Tope optimizado de RAM para el contenedor (JVM + Sistema operativo)
 
         ports:
             - "${BACK_STREAM_PORT}:8090"
@@ -147,7 +147,7 @@ services:
             - /dev/dri:/dev/dri
             - /tmp/.X11-unix:/tmp/.X11-unix # Monta el socket de X11 del host
         environment:
-            - JAVA_OPTS=-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC
+            - JAVA_OPTS=-Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -XX:+UseSerialGC -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -XX:ThreadStackSize=512 -XX:+UseStringDeduplication
             - DISPLAY=${DISPLAY} # Pasa el display del host al contenedor
         privileged: true # Asegura acceso completo a la GPU
         depends_on:

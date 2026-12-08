@@ -7,7 +7,23 @@ try {
 }
 
 // Esperamos unos segundos a que el nodo asuma el rol de Primary para las inserciones
-sleep(2000);
+sleep(3000);
+
+// Crear usuario de aplicación en admin
+db = db.getSiblingDB("admin");
+try {
+    db.createUser({
+        user: "sovschool_user",
+        pwd: "sovschool_password",
+        roles: [
+            { role: "readWrite", db: "SovSchoolChat" },
+            { role: "readWrite", db: "SovSchoolStream" }
+        ]
+    });
+    print("Usuario sovschool_user creado con éxito");
+} catch (e) {
+    print("Usuario ya existe o error: " + e.message);
+}
 
 // Base de datos SovSchoolChat
 db = db.getSiblingDB("SovSchoolChat");

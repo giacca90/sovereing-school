@@ -50,4 +50,4 @@ EXPOSE 8070
 RUN chmod +x ./pion-server
 
 # ENTRYPOINT para Java
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
