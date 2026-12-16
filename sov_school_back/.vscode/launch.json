@@ -32,6 +32,36 @@
 			"args": "",
 			"vmArgs": "-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC",
 			"envFile": "${workspaceFolder}/.env"
+		},
+		{
+			"type": "java",
+			"name": "Spring Boot-BackApplication<com.sovereingschool-back_base>",
+			"request": "launch",
+			"cwd": "${workspaceFolder}",
+			"mainClass": "com.sovereingschool.back_base.BackApplication",
+			"projectName": "com.sovereingschool-back_base",
+			"args": "",
+			"envFile": "${workspaceFolder}/.env"
+		},
+		{
+			"type": "java",
+			"name": "Spring Boot-BackChatApplication<com.sovereingschool-back_chat>",
+			"request": "launch",
+			"cwd": "${workspaceFolder}",
+			"mainClass": "com.sovereingschool.back_chat.BackChatApplication",
+			"projectName": "com.sovereingschool-back_chat",
+			"args": "",
+			"envFile": "${workspaceFolder}/.env"
+		},
+		{
+			"type": "java",
+			"name": "Spring Boot-BackStreamingApplication<com.sovereingschool-back_streaming>",
+			"request": "launch",
+			"cwd": "${workspaceFolder}",
+			"mainClass": "com.sovereingschool.back_streaming.BackStreamingApplication",
+			"projectName": "com.sovereingschool-back_streaming",
+			"args": "",
+			"envFile": "${workspaceFolder}/.env"
 		}
 	]
 }

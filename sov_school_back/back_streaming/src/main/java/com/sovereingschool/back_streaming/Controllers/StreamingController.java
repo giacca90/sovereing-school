@@ -48,6 +48,12 @@ public class StreamingController {
         }
 
         @Override
+        public void close() throws IOException {
+            file.close();
+            super.close();
+        }
+
+        @Override
         public int read() throws IOException {
             if (remaining > 0) {
                 remaining--;
@@ -70,19 +76,13 @@ public class StreamingController {
             return read;
         }
 
-        @Override
-        public void close() throws IOException {
-            file.close();
-            super.close();
-        }
-
     }
 
-    private UsuarioCursosService usuarioCursosService;
-    private StreamingService streamingService;
-    private UsuarioCursosRepository usuarioCursosRepository;
+    private final UsuarioCursosService usuarioCursosService;
+    private final StreamingService streamingService;
+    private final UsuarioCursosRepository usuarioCursosRepository;
 
-    private Logger logger = LoggerFactory.getLogger(StreamingController.class);
+    private final Logger logger = LoggerFactory.getLogger(StreamingController.class);
 
     /**
      * Constructor de StreamingController
@@ -97,6 +97,125 @@ public class StreamingController {
         this.usuarioCursosService = usuarioCursosService;
         this.streamingService = streamingService;
         this.usuarioCursosRepository = usuarioCursosRepository;
+    }
+
+    /**
+     * Función para actualizar el streaming del curso
+     * 
+     * @param curso Curso a actualizar
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @PostMapping("/actualizar_curso_stream")
+    public ResponseEntity<?> actualizarCursoStream(@RequestBody Curso curso) {
+        try {
+            this.usuarioCursosService.actualizarCursoStream(curso);
+            return new ResponseEntity<>("Curso stream actualizado con éxito!!!", HttpStatus.OK);
+        } catch (RuntimeException e) {
+            return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        } catch (Exception e) {
+            return new ResponseEntity<>("Error en actualizar el stream del curso: " + e.getCause(),
+                    HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para añadir una clase al curso
+     * 
+     * @param idCurso ID del curso
+     * @param clase   Clase a añadir
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @PutMapping("/addClase/{idCurso}")
+    public ResponseEntity<?> add(@PathVariable Long idCurso, @RequestBody Clase clase) {
+        try {
+            if (this.usuarioCursosService.addClase(idCurso, clase)) {
+                return new ResponseEntity<>(true, HttpStatus.OK);
+            } else {
+                return new ResponseEntity<>(false, HttpStatus.OK);
+            }
+        } catch (Exception e) {
+            String message = (e.getCause() != null) ? e.getCause().toString() : e.getMessage();
+            return new ResponseEntity<>(message, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para convertir los videos de un curso
+     * 
+     * @param curso Curso a convertir
+     * @return ResponseEntity<String> con el resultado de la operación
+     * 
+     */
+    @PostMapping("/convertir_videos")
+    public ResponseEntity<?> convertirVideos(@RequestBody Curso curso) {
+        try {
+            streamingService.convertVideos(curso);
+            // ResponseEntity
+            return new ResponseEntity<>("Videos convertidos con éxito!!!", HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(e.getCause().toString(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para añadir un usuario
+     * 
+     * @param usuario Usuario a añadir
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @PutMapping("/nuevoUsuario")
+    public ResponseEntity<?> create(@RequestBody Usuario usuario) {
+        try {
+            return new ResponseEntity<>(this.usuarioCursosService.addNuevoUsuario(usuario), HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para eliminar el curso
+     * 
+     * @param id ID del curso
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @DeleteMapping("/deleteCurso/{id}")
+    public ResponseEntity<?> deleteCurso(@PathVariable Long id) {
+        try {
+            return new ResponseEntity<>(this.usuarioCursosService.deleteCurso(id), HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para eliminar el curso del usuario
+     * 
+     * @param id ID del usuario
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @DeleteMapping("/deleteUsuarioStream/{id}")
+    public ResponseEntity<?> deleteUsuarioCursos(@PathVariable Long id) {
+        try {
+            return new ResponseEntity<>(this.usuarioCursosService.deleteUsuarioCursos(id), HttpStatus.OK);
+        } catch (Exception e) {
+            String message = (e.getCause() != null) ? e.getCause().toString() : e.getMessage();
+            return new ResponseEntity<>(message, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para rellenar la base de datos
+     * 
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @GetMapping("/init")
+    public ResponseEntity<?> get() {
+        try {
+            this.usuarioCursosService.syncUserCourses();
+            return new ResponseEntity<>("Iniciado stream con exito!!!", HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 
     /**
@@ -166,6 +285,151 @@ public class StreamingController {
             logger.error("Error al obtener el video: {}", e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Error al obtener el video: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Función para obtener la lista de la previsualización
+     * 
+     * @param idPreview String con el ID de la previsualización
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @GetMapping("/getPreview/{idPreview}")
+    public ResponseEntity<?> getPreviewList(@PathVariable String idPreview) {
+        try {
+            Path previewPath = this.streamingService.getPreview(idPreview);
+            if (previewPath == null || !Files.exists(previewPath)) {
+                return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+            }
+
+            // Obtener el tipo MIME del video
+            String contentType = Files.probeContentType(previewPath);
+
+            // Configurar las cabeceras de la respuesta
+            HttpHeaders responseHeaders = this.createHeaders(contentType);
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .headers(responseHeaders)
+                    .body(new InputStreamResource(Files.newInputStream(previewPath)));
+        } catch (Exception e) {
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para obtener las partes de la previsualización
+     * 
+     * @param idPreview String con el ID de la previsualización
+     * @param part      String con el nombre de la parte
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @GetMapping("/getPreview/{idPreview}/{part}")
+    public ResponseEntity<?> getPreviewParts(@PathVariable String idPreview, @PathVariable String part) {
+        try {
+            Path previewPath = this.streamingService.getPreview(idPreview);
+            if (previewPath == null || !Files.exists(previewPath)) {
+                return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+            }
+
+            Path partPath = previewPath.getParent().resolve(idPreview).resolve(part);
+            // Obtener el tipo MIME del video
+            String contentType = Files.probeContentType(partPath);
+
+            // Configurar las cabeceras de la respuesta
+            HttpHeaders responseHeaders = this.createHeaders(contentType);
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .headers(responseHeaders)
+                    .body(new InputStreamResource(Files.newInputStream(partPath)));
+        } catch (Exception e) {
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para obtener el progreso de una clase
+     * 
+     * @param idCurso ID del curso
+     * @param idClase ID de la clase
+     * @return ResponseEntity<?> con el progreso de la clase
+     */
+    @GetMapping("/progreso/{idCurso}/{idClase}")
+    public ResponseEntity<?> getProgresoClase(@PathVariable Long idCurso, @PathVariable Long idClase) {
+        try {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || !authentication.isAuthenticated()) {
+                return new ResponseEntity<>("Error en el token: no autenticado", HttpStatus.UNAUTHORIZED);
+            }
+            Long idUsuario = (Long) authentication.getDetails();
+
+            // Obtener el documento del usuario
+            var usuarioCursos = usuarioCursosRepository.findByIdUsuario(idUsuario)
+                    .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
+
+            // Buscar el curso y la clase
+            double progreso = usuarioCursos.getCursos().stream()
+                    .filter(c -> c.getIdCurso().equals(idCurso))
+                    .flatMap(c -> c.getClases().stream())
+                    .filter(cl -> cl.getIdClase().equals(idClase))
+                    .map(cl -> {
+                        if (cl.getTotalSegments() == 0)
+                            return 0.0;
+                        return ((double) cl.getProgress().size() / cl.getTotalSegments()) * 100;
+                    })
+                    .findFirst()
+                    .orElse(0.0);
+
+            return ResponseEntity.ok(progreso);
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body("Error al calcular progreso: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Función para obtener el estado del curso
+     * 
+     * @param idCurso ID del curso
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @GetMapping("/status/{idCurso}")
+    public ResponseEntity<?> getStatus(@PathVariable Long idCurso) {
+        try {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || !authentication.isAuthenticated()) {
+                return new ResponseEntity<>("Error en el token: no autenticado", HttpStatus.UNAUTHORIZED);
+            }
+            Long idUsuario = (Long) authentication.getDetails();
+            return new ResponseEntity<>(this.usuarioCursosService.getStatus(idUsuario, idCurso), HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>("Error en obtener la clase: " + e.getCause(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Función para registrar un fragmento de video
+     * 
+     * @param idCurso ID del curso
+     * @param idClase ID de la clase
+     * @param segment Segmento de video
+     * @return ResponseEntity<?> con el resultado de la operación
+     */
+    @PostMapping("/registrar-fragmento")
+    public ResponseEntity<?> pingFragmento(
+            @RequestParam Long idCurso,
+            @RequestParam Long idClase,
+            @RequestParam int segment) {
+
+        try {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || !authentication.isAuthenticated()) {
+                return new ResponseEntity<>("Error en el token de acceso", HttpStatus.UNAUTHORIZED);
+            }
+            Long idUsuario = (Long) authentication.getDetails();
+            this.streamingService.registrarProgreso(idUsuario, idCurso, idClase, segment);
+            return ResponseEntity.ok().build();
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body("Error al registrar: " + e.getMessage());
         }
     }
 
@@ -252,212 +516,6 @@ public class StreamingController {
     }
 
     /**
-     * Función para rellenar la base de datos
-     * 
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @GetMapping("/init")
-    public ResponseEntity<?> get() {
-        try {
-            this.usuarioCursosService.syncUserCourses();
-            return new ResponseEntity<>("Iniciado stream con exito!!!", HttpStatus.OK);
-        } catch (Exception e) {
-            return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para obtener el estado del curso
-     * 
-     * @param idCurso ID del curso
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @GetMapping("/status/{idCurso}")
-    public ResponseEntity<?> getStatus(@PathVariable Long idCurso) {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return new ResponseEntity<>("Error en el token: no autenticado", HttpStatus.UNAUTHORIZED);
-            }
-            Long idUsuario = (Long) authentication.getDetails();
-            return new ResponseEntity<>(this.usuarioCursosService.getStatus(idUsuario, idCurso), HttpStatus.OK);
-        } catch (Exception e) {
-            return new ResponseEntity<>("Error en obtener la clase: " + e.getCause(), HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para obtener el progreso de una clase
-     * 
-     * @param idCurso ID del curso
-     * @param idClase ID de la clase
-     * @return ResponseEntity<?> con el progreso de la clase
-     */
-    @GetMapping("/progreso/{idCurso}/{idClase}")
-    public ResponseEntity<?> getProgresoClase(@PathVariable Long idCurso, @PathVariable Long idClase) {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return new ResponseEntity<>("Error en el token: no autenticado", HttpStatus.UNAUTHORIZED);
-            }
-            Long idUsuario = (Long) authentication.getDetails();
-
-            // Obtener el documento del usuario
-            var usuarioCursos = usuarioCursosRepository.findByIdUsuario(idUsuario)
-                    .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
-
-            // Buscar el curso y la clase
-            double progreso = usuarioCursos.getCursos().stream()
-                    .filter(c -> c.getIdCurso().equals(idCurso))
-                    .flatMap(c -> c.getClases().stream())
-                    .filter(cl -> cl.getIdClase().equals(idClase))
-                    .map(cl -> {
-                        if (cl.getTotalSegments() == 0)
-                            return 0.0;
-                        return ((double) cl.getProgress().size() / cl.getTotalSegments()) * 100;
-                    })
-                    .findFirst()
-                    .orElse(0.0);
-
-            return ResponseEntity.ok(progreso);
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body("Error al calcular progreso: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Función para obtener la lista de la previsualización
-     * 
-     * @param idPreview String con el ID de la previsualización
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @GetMapping("/getPreview/{idPreview}")
-    public ResponseEntity<?> getPreviewList(@PathVariable String idPreview) {
-        try {
-            Path previewPath = this.streamingService.getPreview(idPreview);
-            if (previewPath == null || !Files.exists(previewPath)) {
-                return new ResponseEntity<>(HttpStatus.NOT_FOUND);
-            }
-
-            // Obtener el tipo MIME del video
-            String contentType = Files.probeContentType(previewPath);
-
-            // Configurar las cabeceras de la respuesta
-            HttpHeaders responseHeaders = this.createHeaders(contentType);
-
-            return ResponseEntity.ok()
-                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                    .headers(responseHeaders)
-                    .body(new InputStreamResource(Files.newInputStream(previewPath)));
-        } catch (Exception e) {
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para obtener las partes de la previsualización
-     * 
-     * @param idPreview String con el ID de la previsualización
-     * @param part      String con el nombre de la parte
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @GetMapping("/getPreview/{idPreview}/{part}")
-    public ResponseEntity<?> getPreviewParts(@PathVariable String idPreview, @PathVariable String part) {
-        try {
-            Path previewPath = this.streamingService.getPreview(idPreview);
-            if (previewPath == null || !Files.exists(previewPath)) {
-                return new ResponseEntity<>(HttpStatus.NOT_FOUND);
-            }
-
-            Path partPath = previewPath.getParent().resolve(idPreview).resolve(part);
-            // Obtener el tipo MIME del video
-            String contentType = Files.probeContentType(partPath);
-
-            // Configurar las cabeceras de la respuesta
-            HttpHeaders responseHeaders = this.createHeaders(contentType);
-            return ResponseEntity.ok()
-                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                    .headers(responseHeaders)
-                    .body(new InputStreamResource(Files.newInputStream(partPath)));
-        } catch (Exception e) {
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para añadir un usuario
-     * 
-     * @param usuario Usuario a añadir
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @PutMapping("/nuevoUsuario")
-    public ResponseEntity<?> create(@RequestBody Usuario usuario) {
-        try {
-            return new ResponseEntity<>(this.usuarioCursosService.addNuevoUsuario(usuario), HttpStatus.OK);
-        } catch (Exception e) {
-            return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para convertir los videos de un curso
-     * 
-     * @param curso Curso a convertir
-     * @return ResponseEntity<String> con el resultado de la operación
-     * 
-     */
-    @PostMapping("/convertir_videos")
-    public ResponseEntity<?> convertirVideos(@RequestBody Curso curso) {
-        try {
-            streamingService.convertVideos(curso);
-            // ResponseEntity
-            return new ResponseEntity<>("Videos convertidos con éxito!!!", HttpStatus.OK);
-        } catch (Exception e) {
-            return new ResponseEntity<>(e.getCause().toString(), HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para actualizar el streaming del curso
-     * 
-     * @param curso Curso a actualizar
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @PostMapping("/actualizar_curso_stream")
-    public ResponseEntity<?> actualizarCursoStream(@RequestBody Curso curso) {
-        try {
-            this.usuarioCursosService.actualizarCursoStream(curso);
-            return new ResponseEntity<>("Curso stream actualizado con éxito!!!", HttpStatus.OK);
-        } catch (RuntimeException e) {
-            return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-        } catch (Exception e) {
-            return new ResponseEntity<>("Error en actualizar el stream del curso: " + e.getCause(),
-                    HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para añadir una clase al curso
-     * 
-     * @param idCurso ID del curso
-     * @param clase   Clase a añadir
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @PutMapping("/addClase/{idCurso}")
-    public ResponseEntity<?> add(@PathVariable Long idCurso, @RequestBody Clase clase) {
-        try {
-            if (this.usuarioCursosService.addClase(idCurso, clase)) {
-                return new ResponseEntity<>(true, HttpStatus.OK);
-            } else {
-                return new ResponseEntity<>(false, HttpStatus.OK);
-            }
-        } catch (Exception e) {
-            String message = (e.getCause() != null) ? e.getCause().toString() : e.getMessage();
-            return new ResponseEntity<>(message, HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
      * Función para eliminar una clase del curso
      * 
      * @param idCurso ID del curso
@@ -475,64 +533,6 @@ public class StreamingController {
         } catch (Exception e) {
             String message = (e.getCause() != null) ? e.getCause().toString() : e.getMessage();
             return new ResponseEntity<>(message, HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para eliminar el curso
-     * 
-     * @param id ID del curso
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @DeleteMapping("/deleteCurso/{id}")
-    public ResponseEntity<?> deleteCurso(@PathVariable Long id) {
-        try {
-            return new ResponseEntity<>(this.usuarioCursosService.deleteCurso(id), HttpStatus.OK);
-        } catch (Exception e) {
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para eliminar el curso del usuario
-     * 
-     * @param id ID del usuario
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @DeleteMapping("/deleteUsuarioCursos/{id}")
-    public ResponseEntity<?> deleteUsuarioCursos(@PathVariable Long id) {
-        try {
-            return new ResponseEntity<>(this.usuarioCursosService.deleteUsuarioCursos(id), HttpStatus.OK);
-        } catch (Exception e) {
-            String message = (e.getCause() != null) ? e.getCause().toString() : e.getMessage();
-            return new ResponseEntity<>(message, HttpStatus.INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    /**
-     * Función para registrar un fragmento de video
-     * 
-     * @param idCurso ID del curso
-     * @param idClase ID de la clase
-     * @param segment Segmento de video
-     * @return ResponseEntity<?> con el resultado de la operación
-     */
-    @PostMapping("/registrar-fragmento")
-    public ResponseEntity<?> pingFragmento(
-            @RequestParam Long idCurso,
-            @RequestParam Long idClase,
-            @RequestParam int segment) {
-
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return new ResponseEntity<>("Error en el token de acceso", HttpStatus.UNAUTHORIZED);
-            }
-            Long idUsuario = (Long) authentication.getDetails();
-            this.streamingService.registrarProgreso(idUsuario, idCurso, idClase, segment);
-            return ResponseEntity.ok().build();
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body("Error al registrar: " + e.getMessage());
         }
     }
 

@@ -38,6 +38,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -62,9 +63,9 @@ import reactor.core.publisher.Mono;
 /**
  * Pruebas unitarias para el servicio de cursos.
  */
+
 @ExtendWith(MockitoExtension.class)
 class CursoServiceTest {
-
     // ==========================
     // Tests createCurso()
     // ==========================
@@ -75,14 +76,6 @@ class CursoServiceTest {
     class CreateCursoTests {
 
         private Curso curso;
-
-        @BeforeEach
-        void setUp() {
-            curso = new Curso();
-            curso.setNombreCurso("curso");
-            curso.setDescripcionCorta("descripcion corta");
-            curso.setFechaPublicacionCurso(new Date());
-        }
 
         /**
          * Prueba la creación exitosa de un curso.
@@ -120,18 +113,6 @@ class CursoServiceTest {
                     "El mensaje de error debería ser el esperado");
             verify(cursoRepo).save(curso);
         }
-    }
-
-    // ==========================
-    // Tests getCurso()
-    // ==========================
-    /**
-     * Pruebas para el método getCurso.
-     */
-    @Nested
-    class GetCursoTests {
-
-        private Curso curso;
 
         @BeforeEach
         void setUp() {
@@ -140,190 +121,250 @@ class CursoServiceTest {
             curso.setDescripcionCorta("descripcion corta");
             curso.setFechaPublicacionCurso(new Date());
         }
+    }
 
-        /**
-         * Prueba la obtención exitosa de un curso.
-         */
+    // ==========================
+    // Tests deleteClase()
+    // ==========================
+    @Nested
+    class DeleteClaseTests {
+
+        private Clase clase;
+
         @Test
-        void getCurso_SuccessfulRetrieval() throws NotFoundException {
-            // Arrange
-            Long cursoId = 1L;
-            when(cursoRepo.findById(cursoId)).thenReturn(Optional.of(curso));
+        void deleteClase_ErrorAsyncFlatMapCoverage() throws ServiceException {
+            when(claseRepo.findById(clase.getIdClase())).thenReturn(Optional.of(clase));
+
+            // 2. Forzamos el error para que pase por onErrorResume
+            when(responseSpec.bodyToMono(Boolean.class))
+                    .thenReturn(Mono.error(new RuntimeException("Conexion Fallida")));
+
+            CursoService spyService = spy(cursoService);
+            doNothing().when(spyService).deleteCarpetaClase(clase);
+            doNothing().when(spyService).updateSSR();
 
             // Act
-            Curso resultado = cursoService.getCurso(cursoId);
+            spyService.deleteClase(clase);
 
-            // Assert
-            assertNotNull(resultado);
-            assertEquals("curso", resultado.getNombreCurso());
-            verify(cursoRepo).findById(cursoId);
+            // Assert: El método no lanza excepción hacia fuera porque tienes .onErrorResume
+            // con Mono.empty()
+            verify(claseRepo).delete(clase);
+            verify(responseSpec, atLeastOnce()).onStatus(any(), any());
         }
 
-        /**
-         * Prueba el error al obtener un curso inexistente.
-         */
         @Test
-        void getCurso_Error() {
-            // Arrange
-            Long cursoId = 1L;
-            when(cursoRepo.findById(cursoId)).thenReturn(Optional.empty());
+        void deleteClase_SuccessfulDeletion_WithAsyncCoverage() throws ServiceException {
+            when(claseRepo.findById(clase.getIdClase())).thenReturn(Optional.of(clase));
 
-            // Act & Assert
-            NotFoundException ex = assertThrows(NotFoundException.class,
-                    () -> cursoService.getCurso(cursoId));
-            assertTrue(ex.getMessage().contains("Error en obtener el curso"));
+            // Configuramos WebClient para éxito
+            lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
+            lenient().when(responseSpec.bodyToMono(Boolean.class)).thenReturn(Mono.just(true));
+            lenient().when(responseSpec.bodyToMono(String.class))
+                    .thenReturn(Mono.just("Clase chat borrado con exito!!!"));
+
+            CursoService spyService = spy(cursoService);
+            // NO hacemos doNothing en los métodos asíncronos para que se ejecuten
+            doNothing().when(spyService).deleteCarpetaClase(clase);
+            doNothing().when(spyService).updateSSR();
+
+            spyService.deleteClase(clase);
+
+            verify(claseRepo).delete(clase);
+            verify(spyService).deleteClaseStream(clase);
+            verify(spyService).deleteClaseChat(clase);
+        }
+
+        @BeforeEach
+        void setUp() {
+            clase = new Clase();
+            clase.setIdClase(1L);
+            Curso c = new Curso();
+            c.setIdCurso(100L);
+            clase.setCursoClase(c);
         }
     }
 
     // ==========================
-    // Tests getNombreCurso()
+    // Tests deleteCurso()
     // ==========================
-    /**
-     * Pruebas para el método getNombreCurso.
-     */
     @Nested
-    class GetNombreCursoTests {
+    class DeleteCursoTests {
 
         private Long cursoId;
+        private Curso curso;
+        private Clase clase1;
+        private Clase clase2;
+
+        @Test
+        @DisplayName("Cobertura de FlatMaps y Errores HTTP en deleteCurso")
+        void deleteCurso_AsyncFlatMapCoverage() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+            doNothing().when(spyService).deleteClase(any(Clase.class));
+
+            // Simular respuesta de error para el flatMap
+            org.springframework.web.reactive.function.client.ClientResponse mockResponse = mock(
+                    org.springframework.web.reactive.function.client.ClientResponse.class);
+            when(mockResponse.bodyToMono(String.class)).thenReturn(Mono.just("Error Interno del Microservicio"));
+
+            // Interceptar onStatus para ejecutar la lambda (Cobertura total)
+            lenient().when(responseSpec.onStatus(any(), any())).thenAnswer(invocation -> {
+                java.util.function.Function<org.springframework.web.reactive.function.client.ClientResponse, Mono<? extends Throwable>> errorFunc = invocation
+                        .getArgument(1);
+                errorFunc.apply(mockResponse).subscribe(); // Dispara el código interno
+                return responseSpec;
+            });
+
+            // Forzar error en el flujo principal para cubrir onErrorResume
+            lenient().when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.error(new RuntimeException("Fail")));
+            lenient().when(responseSpec.bodyToMono(Boolean.class)).thenReturn(Mono.error(new RuntimeException("Fail")));
+
+            Boolean resp = spyService.deleteCurso(cursoId);
+
+            assertTrue(resp); // Sigue siendo true por el .onErrorResume(e -> Mono.empty())
+            verify(responseSpec, atLeastOnce()).onStatus(any(), any());
+        }
+
+        @Test
+        void deleteCurso_ErrorCursoNoEncontrado() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            // Si getCurso devuelve null o lanza excepción
+            doThrow(new EntityNotFoundException("No existe")).when(spyService).getCurso(cursoId);
+
+            assertThrows(EntityNotFoundException.class, () -> spyService.deleteCurso(cursoId));
+        }
+
+        @Test
+        void deleteCurso_ErrorDeleteCarpeta() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+            doNothing().when(spyService).deleteClase(any(Clase.class));
+            doThrow(new InternalServerException("Error carpeta")).when(spyService).deleteCarpetaCurso(cursoId);
+
+            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
+        }
+
+        @Test
+        void deleteCurso_ErrorDeleteChat() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+            doNothing().when(spyService).deleteClase(any(Clase.class));
+            doThrow(new InternalComunicationException("Error chat")).when(spyService).deleteCursoChat(cursoId);
+
+            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
+        }
+
+        @Test
+        void deleteCurso_ErrorDeleteClase() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+            doThrow(new ServiceException("Error clase")).when(spyService).deleteClase(any(Clase.class));
+
+            EntityNotFoundException ex = assertThrows(EntityNotFoundException.class,
+                    () -> spyService.deleteCurso(cursoId));
+            assertTrue(ex.getMessage().contains("Error borrar las clases"));
+        }
+
+        @Test
+        void deleteCurso_ErrorDeleteStream() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+            doNothing().when(spyService).deleteClase(any(Clase.class));
+            doThrow(new InternalComunicationException("Error stream")).when(spyService).deleteCursoStream(cursoId);
+
+            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
+        }
+
+        @Test
+        void deleteCurso_ErrorUpdateSSR() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+            doNothing().when(spyService).deleteClase(any(Clase.class));
+            doThrow(new InternalComunicationException("Error SSR")).when(spyService).updateSSR();
+
+            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
+        }
+
+        @Test
+        void deleteCurso_SuccessfulDeletion() throws ServiceException {
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+
+            when(claseRepo.findById(clase1.getIdClase())).thenReturn(Optional.of(clase1));
+            when(claseRepo.findById(clase2.getIdClase())).thenReturn(Optional.of(clase2));
+
+            lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
+
+            // Tipado específico para evitar warnings y asegurar match exacto
+            lenient().when(responseSpec.bodyToMono(Boolean.class)).thenReturn(Mono.just(true));
+            lenient().when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.just("Éxito"));
+
+            Boolean resp = spyService.deleteCurso(cursoId);
+
+            assertTrue(resp);
+            verify(spyService).getCurso(cursoId);
+            verify(spyService, times(2)).deleteClase(any(Clase.class));
+            verify(webClient, atLeastOnce()).delete();
+        }
+
+        @Test
+        void deleteCurso_SuccessfulDeletion_NoClases() throws ServiceException {
+            curso.setClasesCurso(null);
+            CursoService spyService = spy(cursoService);
+            doReturn(curso).when(spyService).getCurso(cursoId);
+
+            Boolean resp = spyService.deleteCurso(cursoId);
+
+            assertTrue(resp);
+            verify(spyService).deleteCarpetaCurso(cursoId);
+            verify(cursoRepo).deleteById(cursoId);
+        }
 
         @BeforeEach
-        void setUp() {
+        void setUp() throws IOException {
             cursoId = 1L;
-        }
+            clase1 = new Clase();
+            clase1.setIdClase(10L);
+            clase2 = new Clase();
+            clase2.setIdClase(20L);
+            curso = new Curso();
+            curso.setIdCurso(cursoId);
+            curso.setClasesCurso(List.of(clase1, clase2));
+            clase1.setCursoClase(curso);
+            clase2.setCursoClase(curso);
 
-        /**
-         * Prueba la obtención exitosa del nombre de un curso.
-         * 
-         * @throws NotFoundException
-         */
-        @Test
-        void getNombreCurso_SuccessfulRetrieval() throws NotFoundException {
-            // Arrange
-            when(cursoRepo.findNombreCursoById(cursoId)).thenReturn(Optional.of("curso"));
+            File cursoFile = new File(tempDir.toString(), cursoId.toString());
+            cursoFile.mkdir();
+            File clase1File = new File(cursoFile, clase1.getIdClase().toString());
+            clase1File.mkdir();
+            File fileClase1 = new File(clase1File, "clase1.mp4");
+            fileClase1.createNewFile();
+            File clase2File = new File(cursoFile, clase2.getIdClase().toString());
+            clase2File.mkdir();
+            File fileClase2 = new File(clase2File, "clase2.mp4");
+            fileClase2.createNewFile();
 
-            // Act
-            String resultado = cursoService.getNombreCurso(cursoId);
-
-            // Assert
-            assertEquals("curso", resultado);
-            verify(cursoRepo).findNombreCursoById(cursoId);
-        }
-
-        /**
-         * Prueba el error al obtener el nombre de un curso inexistente.
-         */
-        @Test
-        void getNombreCurso_Error() {
-            // Simular que el curso no existe
-            when(cursoRepo.findNombreCursoById(cursoId)).thenReturn(Optional.empty());
-
-            // Verificar que lanza la excepción esperada
-            NotFoundException thrown = assertThrows(NotFoundException.class,
-                    () -> cursoService.getNombreCurso(cursoId));
-
-            assertEquals("Error en obtener el nombre del curso con ID " + cursoId, thrown.getMessage());
-
-            verify(cursoRepo).findNombreCursoById(cursoId);
+            clase1.setDireccionClase(fileClase1.getPath());
+            clase2.setDireccionClase(fileClase2.getPath());
         }
     }
 
     // ==========================
-    // Tests getProfesoresCurso()
+    // Tests getAll()
     // ==========================
-    /**
-     * Pruebas para el método getProfesoresCurso.
-     */
     @Nested
-    class GetProfesoresCursoTests {
-
-        private Long cursoId;
-        private List<Usuario> profesores;
-
-        @BeforeEach
-        void setUp() {
-            cursoId = 1L;
-            profesores = List.of(new Usuario(), new Usuario());
-        }
-
-        /**
-         * Prueba la obtención exitosa de los profesores de un curso.
-         */
-        @Test
-        void getProfesoresCurso_SuccessfulRetrieval() throws NotFoundException {
-            when(cursoRepo.findProfesoresCursoById(cursoId)).thenReturn(profesores);
-
-            List<Usuario> result = cursoService.getProfesoresCurso(cursoId);
-
-            assertNotNull(result);
-            assertEquals(2, result.size());
-            verify(cursoRepo).findProfesoresCursoById(cursoId);
-        }
-
-        /**
-         * Prueba el error cuando la lista de profesores está vacía.
-         */
-        @Test
-        void getProfesoresCurso_ErrorEmptyList() {
-            when(cursoRepo.findProfesoresCursoById(cursoId)).thenReturn(List.of());
-
-            assertThrows(NotFoundException.class, () -> cursoService.getProfesoresCurso(cursoId));
-        }
-
-        /**
-         * Prueba el error cuando la lista de profesores es nula.
-         */
-        @Test
-        void getProfesoresCurso_ErrorNullList() {
-            when(cursoRepo.findProfesoresCursoById(cursoId)).thenReturn(null);
-
-            assertThrows(NotFoundException.class, () -> cursoService.getProfesoresCurso(cursoId));
-        }
-    }
-
-    // ==========================
-    // Tests getFechaCreacionCurso()
-    // ==========================
-    /**
-     * Pruebas para el método getFechaCreacionCurso.
-     */
-    @Nested
-    class GetFechaCreacionCursoTests {
-
-        private Long cursoId;
-        private Date fechaCreacionCurso;
-
-        @BeforeEach
-        void setUp() {
-            cursoId = 1L;
-            fechaCreacionCurso = new Date();
-        }
+    class GetAllTests {
 
         @Test
-        void getFechaCreacionCurso_SuccessfulRetrieval() throws NotFoundException {
-            when(cursoRepo.findFechaCreacionCursoById(cursoId)).thenReturn(Optional.of(fechaCreacionCurso));
+        void getAll_SuccessfulRetrieval() {
+            List<Curso> cursos = List.of(new Curso(), new Curso());
+            when(cursoRepo.findAll()).thenReturn(cursos);
 
-            Date result = cursoService.getFechaCreacionCurso(cursoId);
+            List<Curso> resp = cursoService.getAll();
 
-            assertNotNull(result);
-            assertEquals(fechaCreacionCurso, result);
-            verify(cursoRepo).findFechaCreacionCursoById(cursoId);
-        }
-
-        /**
-         * Prueba el error al obtener la fecha de creación de un curso inexistente.
-         */
-        @Test
-        void getFechaCreacionCurso_Error() {
-            // Simular que el curso no existe
-            when(cursoRepo.findFechaCreacionCursoById(cursoId)).thenReturn(Optional.empty());
-
-            // Verificar que lanza la excepción esperada
-            NotFoundException thrown = assertThrows(NotFoundException.class,
-                    () -> cursoService.getFechaCreacionCurso(cursoId));
-
-            assertEquals("Error en obtener la fecha de creación del curso con ID " + cursoId, thrown.getMessage());
-
-            verify(cursoRepo).findFechaCreacionCursoById(cursoId);
+            assertNotNull(resp);
+            assertEquals(cursos, resp);
+            verify(cursoRepo).findAll();
         }
     }
 
@@ -338,23 +379,6 @@ class CursoServiceTest {
 
         private Long cursoId;
         private List<Clase> clases;
-
-        @BeforeEach
-        void setUp() {
-            cursoId = 1L;
-            clases = List.of(new Clase(), new Clase());
-        }
-
-        @Test
-        void getClasesDelCurso_SuccessfulRetrieval() throws NotFoundException {
-            when(cursoRepo.findClasesCursoById(cursoId)).thenReturn(clases);
-
-            List<Clase> result = cursoService.getClasesDelCurso(cursoId);
-
-            assertNotNull(result);
-            assertEquals(2, result.size());
-            verify(cursoRepo).findClasesCursoById(cursoId);
-        }
 
         /**
          * Prueba el error cuando la lista de clases está vacía.
@@ -375,6 +399,175 @@ class CursoServiceTest {
 
             assertThrows(NotFoundException.class, () -> cursoService.getClasesDelCurso(cursoId));
         }
+
+        @Test
+        void getClasesDelCurso_SuccessfulRetrieval() throws NotFoundException {
+            when(cursoRepo.findClasesCursoById(cursoId)).thenReturn(clases);
+
+            List<Clase> result = cursoService.getClasesDelCurso(cursoId);
+
+            assertNotNull(result);
+            assertEquals(2, result.size());
+            verify(cursoRepo).findClasesCursoById(cursoId);
+        }
+
+        @BeforeEach
+        void setUp() {
+            cursoId = 1L;
+            clases = List.of(new Clase(), new Clase());
+        }
+    }
+
+    // ==========================
+    // Tests getCurso()
+    // ==========================
+    /**
+     * Pruebas para el método getCurso.
+     */
+    @Nested
+    class GetCursoTests {
+
+        private Curso curso;
+
+        /**
+         * Prueba el error al obtener un curso inexistente.
+         */
+        @Test
+        void getCurso_Error() {
+            // Arrange
+            Long cursoId = 1L;
+            when(cursoRepo.findById(cursoId)).thenReturn(Optional.empty());
+
+            // Act & Assert
+            NotFoundException ex = assertThrows(NotFoundException.class,
+                    () -> cursoService.getCurso(cursoId));
+            assertTrue(ex.getMessage().contains("Error en obtener el curso"));
+        }
+
+        /**
+         * Prueba la obtención exitosa de un curso.
+         */
+        @Test
+        void getCurso_SuccessfulRetrieval() throws NotFoundException {
+            // Arrange
+            Long cursoId = 1L;
+            when(cursoRepo.findById(cursoId)).thenReturn(Optional.of(curso));
+
+            // Act
+            Curso resultado = cursoService.getCurso(cursoId);
+
+            // Assert
+            assertNotNull(resultado);
+            assertEquals("curso", resultado.getNombreCurso());
+            verify(cursoRepo).findById(cursoId);
+        }
+
+        @BeforeEach
+        void setUp() {
+            curso = new Curso();
+            curso.setNombreCurso("curso");
+            curso.setDescripcionCorta("descripcion corta");
+            curso.setFechaPublicacionCurso(new Date());
+        }
+    }
+
+    // ==========================
+    // Tests getFechaCreacionCurso()
+    // ==========================
+    /**
+     * Pruebas para el método getFechaCreacionCurso.
+     */
+    @Nested
+    class GetFechaCreacionCursoTests {
+
+        private Long cursoId;
+        private Date fechaCreacionCurso;
+
+        /**
+         * Prueba el error al obtener la fecha de creación de un curso inexistente.
+         */
+        @Test
+        void getFechaCreacionCurso_Error() {
+            // Simular que el curso no existe
+            when(cursoRepo.findFechaCreacionCursoById(cursoId)).thenReturn(Optional.empty());
+
+            // Verificar que lanza la excepción esperada
+            NotFoundException thrown = assertThrows(NotFoundException.class,
+                    () -> cursoService.getFechaCreacionCurso(cursoId));
+
+            assertEquals("Error en obtener la fecha de creación del curso con ID " + cursoId, thrown.getMessage());
+
+            verify(cursoRepo).findFechaCreacionCursoById(cursoId);
+        }
+
+        @Test
+        void getFechaCreacionCurso_SuccessfulRetrieval() throws NotFoundException {
+            when(cursoRepo.findFechaCreacionCursoById(cursoId)).thenReturn(Optional.of(fechaCreacionCurso));
+
+            Date result = cursoService.getFechaCreacionCurso(cursoId);
+
+            assertNotNull(result);
+            assertEquals(fechaCreacionCurso, result);
+            verify(cursoRepo).findFechaCreacionCursoById(cursoId);
+        }
+
+        @BeforeEach
+        void setUp() {
+            cursoId = 1L;
+            fechaCreacionCurso = new Date();
+        }
+    }
+
+    // ==========================
+    // Tests getNombreCurso()
+    // ==========================
+    /**
+     * Pruebas para el método getNombreCurso.
+     */
+    @Nested
+    class GetNombreCursoTests {
+
+        private Long cursoId;
+
+        /**
+         * Prueba el error al obtener el nombre de un curso inexistente.
+         */
+        @Test
+        void getNombreCurso_Error() {
+            // Simular que el curso no existe
+            when(cursoRepo.findNombreCursoById(cursoId)).thenReturn(Optional.empty());
+
+            // Verificar que lanza la excepción esperada
+            NotFoundException thrown = assertThrows(NotFoundException.class,
+                    () -> cursoService.getNombreCurso(cursoId));
+
+            assertEquals("Error en obtener el nombre del curso con ID " + cursoId, thrown.getMessage());
+
+            verify(cursoRepo).findNombreCursoById(cursoId);
+        }
+
+        /**
+         * Prueba la obtención exitosa del nombre de un curso.
+         * 
+         * @throws NotFoundException
+         */
+        @Test
+        void getNombreCurso_SuccessfulRetrieval() throws NotFoundException {
+            // Arrange
+            when(cursoRepo.findNombreCursoById(cursoId)).thenReturn(Optional.of("curso"));
+
+            // Act
+            String resultado = cursoService.getNombreCurso(cursoId);
+
+            // Assert
+            assertEquals("curso", resultado);
+            verify(cursoRepo).findNombreCursoById(cursoId);
+        }
+
+        @BeforeEach
+        void setUp() {
+            cursoId = 1L;
+        }
     }
 
     // ==========================
@@ -389,29 +582,6 @@ class CursoServiceTest {
         private Long cursoId;
         private List<Plan> planes;
         private Curso curso;
-
-        @BeforeEach
-        void setUp() {
-            cursoId = 1L;
-            planes = List.of(new Plan(), new Plan());
-            curso = new Curso();
-            curso.setIdCurso(cursoId);
-            curso.setPlanesCurso(planes);
-        }
-
-        /**
-         * Prueba la obtención exitosa de los planes de un curso.
-         */
-        @Test
-        void getPlanesDelCurso_SuccessfulRetrieval() throws NotFoundException {
-            when(cursoRepo.findById(cursoId)).thenReturn(Optional.of(curso));
-
-            List<Plan> result = cursoService.getPlanesDelCurso(cursoId);
-
-            assertNotNull(result);
-            assertEquals(planes, result);
-            verify(cursoRepo).findById(cursoId);
-        }
 
         /**
          * Prueba la obtención de planes de un curso cuando la lista está vacía.
@@ -444,6 +614,29 @@ class CursoServiceTest {
 
             verify(cursoRepo).findById(cursoId);
         }
+
+        /**
+         * Prueba la obtención exitosa de los planes de un curso.
+         */
+        @Test
+        void getPlanesDelCurso_SuccessfulRetrieval() throws NotFoundException {
+            when(cursoRepo.findById(cursoId)).thenReturn(Optional.of(curso));
+
+            List<Plan> result = cursoService.getPlanesDelCurso(cursoId);
+
+            assertNotNull(result);
+            assertEquals(planes, result);
+            verify(cursoRepo).findById(cursoId);
+        }
+
+        @BeforeEach
+        void setUp() {
+            cursoId = 1L;
+            planes = List.of(new Plan(), new Plan());
+            curso = new Curso();
+            curso.setIdCurso(cursoId);
+            curso.setPlanesCurso(planes);
+        }
     }
 
     // ==========================
@@ -455,10 +648,18 @@ class CursoServiceTest {
         private Long cursoId;
         private BigDecimal precioCurso;
 
-        @BeforeEach
-        void setUp() {
-            cursoId = 1L;
-            precioCurso = new BigDecimal(100);
+        @Test
+        void getPrecioCurso_Error() {
+            // Simular que el curso no existe
+            when(cursoRepo.findPrecioCursoById(cursoId)).thenReturn(Optional.empty());
+
+            // Verificar que lanza la excepción esperada
+            NotFoundException thrown = assertThrows(NotFoundException.class,
+                    () -> cursoService.getPrecioCurso(cursoId));
+
+            assertEquals("Error en obtener el precio del curso con ID " + cursoId, thrown.getMessage());
+
+            verify(cursoRepo).findPrecioCursoById(cursoId);
         }
 
         @Test
@@ -473,18 +674,142 @@ class CursoServiceTest {
             verify(cursoRepo).findPrecioCursoById(cursoId);
         }
 
+        @BeforeEach
+        void setUp() {
+            cursoId = 1L;
+            precioCurso = new BigDecimal(100);
+        }
+    }
+
+    // ==========================
+    // Tests getProfesoresCurso()
+    // ==========================
+    /**
+     * Pruebas para el método getProfesoresCurso.
+     */
+    @Nested
+    class GetProfesoresCursoTests {
+
+        private Long cursoId;
+        private List<Usuario> profesores;
+
+        /**
+         * Prueba el error cuando la lista de profesores está vacía.
+         */
         @Test
-        void getPrecioCurso_Error() {
-            // Simular que el curso no existe
-            when(cursoRepo.findPrecioCursoById(cursoId)).thenReturn(Optional.empty());
+        void getProfesoresCurso_ErrorEmptyList() {
+            when(cursoRepo.findProfesoresCursoById(cursoId)).thenReturn(List.of());
 
-            // Verificar que lanza la excepción esperada
-            NotFoundException thrown = assertThrows(NotFoundException.class,
-                    () -> cursoService.getPrecioCurso(cursoId));
+            assertThrows(NotFoundException.class, () -> cursoService.getProfesoresCurso(cursoId));
+        }
 
-            assertEquals("Error en obtener el precio del curso con ID " + cursoId, thrown.getMessage());
+        /**
+         * Prueba el error cuando la lista de profesores es nula.
+         */
+        @Test
+        void getProfesoresCurso_ErrorNullList() {
+            when(cursoRepo.findProfesoresCursoById(cursoId)).thenReturn(null);
 
-            verify(cursoRepo).findPrecioCursoById(cursoId);
+            assertThrows(NotFoundException.class, () -> cursoService.getProfesoresCurso(cursoId));
+        }
+
+        /**
+         * Prueba la obtención exitosa de los profesores de un curso.
+         */
+        @Test
+        void getProfesoresCurso_SuccessfulRetrieval() throws NotFoundException {
+            when(cursoRepo.findProfesoresCursoById(cursoId)).thenReturn(profesores);
+
+            List<Usuario> result = cursoService.getProfesoresCurso(cursoId);
+
+            assertNotNull(result);
+            assertEquals(2, result.size());
+            verify(cursoRepo).findProfesoresCursoById(cursoId);
+        }
+
+        @BeforeEach
+        void setUp() {
+            cursoId = 1L;
+            profesores = List.of(new Usuario(), new Usuario());
+        }
+    }
+
+    // ==========================
+    // Tests subeVideo()
+    // ==========================
+    @Nested
+    class SubeVideoTests {
+
+        @Test
+        void subeVideo_ErrorIllegalArgumentException() throws IOException {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn("video.mp4");
+            when(file.getBytes()).thenThrow(new IllegalArgumentException("arg error"));
+
+            InternalServerException ex = assertThrows(InternalServerException.class,
+                    () -> cursoService.subeVideo(file));
+
+            assertTrue(ex.getMessage().contains("Error al subir el video"));
+        }
+
+        @Test
+        void subeVideo_ErrorIllegalStateException() throws IOException {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn("video.mp4");
+            when(file.getBytes()).thenThrow(new IllegalStateException("state error"));
+
+            InternalServerException ex = assertThrows(InternalServerException.class,
+                    () -> cursoService.subeVideo(file));
+
+            assertTrue(ex.getMessage().contains("Error al subir el video"));
+        }
+
+        @Test
+        void subeVideo_ErrorIOException() throws IOException {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn("video.mp4");
+            when(file.getBytes()).thenThrow(new IOException("io error"));
+
+            InternalServerException ex = assertThrows(InternalServerException.class,
+                    () -> cursoService.subeVideo(file));
+
+            assertTrue(ex.getMessage().contains("Error de IO al subir el video"));
+        }
+
+        @Test
+        void subeVideo_ErrorRuntimeException() throws IOException {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn("video.mp4");
+            when(file.getBytes()).thenThrow(new RuntimeException("runtime error"));
+
+            InternalServerException ex = assertThrows(InternalServerException.class,
+                    () -> cursoService.subeVideo(file));
+
+            assertTrue(ex.getMessage().contains("Error inesperado al subir el video"));
+        }
+
+        @Test
+        void subeVideo_SuccessfulUpload() throws InternalServerException, IOException {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn("video.mp4");
+            when(file.getBytes()).thenReturn("test content".getBytes());
+
+            String resp = cursoService.subeVideo(file);
+
+            assertNotNull(resp);
+            assertTrue(resp.contains("video.mp4"));
+        }
+
+        @Test
+        void subeVideo_SuccessfulUpload_NoFileName() throws InternalServerException, IOException {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn(null);
+            when(file.getBytes()).thenReturn("test content".getBytes());
+
+            String resp = cursoService.subeVideo(file);
+
+            assertNotNull(resp);
+            assertTrue(resp.contains("unknown_file"));
         }
     }
 
@@ -537,203 +862,6 @@ class CursoServiceTest {
             // Mocks para claseRepo.save
             lenient().when(claseRepo.save(clase1)).thenReturn(claseGuardada1);
             lenient().when(claseRepo.save(clase2)).thenReturn(claseGuardada2);
-        }
-
-        @Test
-        void updateCurso_NewCurso_SuccessfulUpdate()
-                throws InternalServerException, InternalComunicationException, RepositoryException, NotFoundException {
-
-            // 1. CONFIGURACIÓN DE MOCKS PARA LLAMADAS ASÍNCRONAS (WebClient)
-            lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
-
-            // Configuramos respuestas secuenciales para bodyToMono
-            // La primera llamada recibirá la del chat, la segunda la de stream
-            lenient().when(responseSpec.bodyToMono(String.class))
-                    .thenReturn(Mono.just("Curso chat actualizado con éxito!!!")) // 1ª invocación
-                    .thenReturn(Mono.just("Curso stream actualizado con éxito!!!")); // 2ª invocación
-
-            // 2. PREPARACIÓN DEL ESCENARIO
-            CursoService spyService = spy(cursoService);
-
-            // Mocks de repositorio
-            when(cursoRepo.save(any(Curso.class))).thenReturn(cursoGuardado);
-            when(claseRepo.save(clase1)).thenReturn(claseGuardada1);
-            when(claseRepo.save(clase2)).thenReturn(claseGuardada2);
-
-            // 3. EJECUCIÓN
-            Curso resp = spyService.updateCurso(curso);
-
-            // 4. ASERCIONES Y VERIFICACIONES
-            assertNotNull(resp);
-            assertEquals(cursoGuardado.getIdCurso(), resp.getIdCurso());
-
-            // Verificamos que los métodos del repositorio fueron llamados
-            // times(2) es correcto: uno para el save inicial y otro dentro de
-            // creaClasesCurso
-            verify(cursoRepo, times(2)).save(any(Curso.class));
-
-            // Verificamos llamadas a métodos internos
-            verify(spyService).creaCarpetaCurso(cursoGuardado);
-            verify(spyService).creaClasesCurso(cursoGuardado, clases);
-            verify(spyService).actualizarChatCurso(cursoGuardado);
-            verify(spyService).actualizarStreamCurso(cursoGuardado);
-            verify(spyService).updateSSR();
-
-            // Verificación técnica de la cadena WebClient
-            // Esperamos 2 posts: chat, stream
-            verify(webClient, times(2)).post();
-            verify(responseSpec, times(2)).bodyToMono(String.class);
-        }
-
-        @Test
-        void updateCurso_OldCurso_SuccessfulUpdate()
-                throws InternalServerException, InternalComunicationException, RepositoryException, NotFoundException,
-                IOException {
-            Long cursoId = 10L;
-            curso.setIdCurso(cursoId);
-            clase1.setIdClase(25L);
-            clase2.setIdClase(null);
-
-            Path path = tempDir.resolve(cursoId.toString());
-            Files.createDirectory(path);
-
-            // 1. CONFIGURACIÓN DE MOCKS PARA LLAMADAS ASÍNCRONAS (WebClient)
-            lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
-
-            // Configuramos respuestas secuenciales para bodyToMono
-            // La primera llamada recibirá la del chat, la segunda la de stream
-            lenient().when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.just("ERROR!!!"));
-
-            CursoService spyService = spy(cursoService);
-
-            when(cursoRepo.save(curso)).thenReturn(curso);
-            doNothing().when(spyService).creaCarpetaCurso(curso);
-
-            // Act
-            Curso resp = spyService.updateCurso(curso);
-
-            // Assert
-            assertNotNull(resp);
-            assertEquals(curso, resp);
-            verify(spyService).creaCarpetaCurso(curso);
-            verify(spyService).creaClasesCurso(curso, clases);
-            verify(spyService).actualizarChatCurso(curso);
-            verify(spyService).actualizarStreamCurso(curso);
-            verify(spyService).updateSSR();
-        }
-
-        @Test
-        void updateCurso_NewCurso_SuccessfulUpdate_NoClases()
-                throws InternalServerException, InternalComunicationException,
-                RepositoryException, NotFoundException, IOException {
-            curso.setClasesCurso(null);
-
-            Path path = tempDir.resolve(curso.getIdCurso().toString());
-            Files.createDirectory(path);
-
-            CursoService spyService = spy(cursoService);
-
-            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
-
-            // Act
-            Curso resp = spyService.updateCurso(curso);
-
-            // Assert
-            assertNotNull(resp);
-            assertEquals(cursoGuardado, resp);
-            verify(cursoRepo).save(curso);
-            verify(spyService).creaCarpetaCurso(cursoGuardado);
-            verify(spyService).creaClasesCurso(cursoGuardado, null);
-            verify(spyService).actualizarChatCurso(cursoGuardado);
-            verify(spyService).actualizarStreamCurso(cursoGuardado);
-            verify(spyService).updateSSR();
-        }
-
-        @Test
-        void updateCurso_NewCurso_SuccessfulUpdate_EmptyClases()
-                throws InternalServerException, InternalComunicationException,
-                RepositoryException, NotFoundException, IOException {
-            curso.setClasesCurso(new ArrayList<>());
-
-            Path path = tempDir.resolve(curso.getIdCurso().toString());
-            Files.createDirectory(path);
-
-            CursoService spyService = spy(cursoService);
-
-            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
-
-            // Act
-            Curso resp = spyService.updateCurso(curso);
-
-            // Assert
-            assertNotNull(resp);
-            assertEquals(cursoGuardado, resp);
-            verify(cursoRepo).save(curso);
-            verify(spyService).creaCarpetaCurso(cursoGuardado);
-            verify(spyService).creaClasesCurso(cursoGuardado, new ArrayList<>());
-            verify(spyService).actualizarChatCurso(cursoGuardado);
-            verify(spyService).actualizarStreamCurso(cursoGuardado);
-            verify(spyService).updateSSR();
-        }
-
-        @Test
-        void updateCurso_OldCurso_ErrorGuardarCurso() throws InternalServerException {
-            Long cursoId = 10L;
-            curso.setIdCurso(cursoId);
-
-            CursoService spyService = spy(cursoService);
-
-            when(cursoRepo.save(curso)).thenThrow(new IllegalArgumentException("save error"));
-
-            doNothing().when(spyService).creaCarpetaCurso(curso);
-
-            // Act
-            RepositoryException ex = assertThrows(RepositoryException.class,
-                    () -> spyService.updateCurso(curso));
-
-            // Assert
-            assertTrue(ex.getMessage().contains("save error"));
-            verify(cursoRepo).save(curso);
-            verify(spyService).creaCarpetaCurso(curso);
-
-        }
-
-        @Test
-        void updateCurso_NewCurso_ErrorCrearCarpeta()
-                throws InternalServerException {
-            CursoService spyService = spy(cursoService);
-
-            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
-            tempDir.toFile().setWritable(false);
-
-            // Act
-            InternalServerException ex = assertThrows(InternalServerException.class,
-                    () -> spyService.updateCurso(curso));
-
-            // Assert
-            assertTrue(ex.getMessage().contains("Error en crear la carpeta del curso."));
-            verify(cursoRepo).save(curso);
-            verify(spyService).creaCarpetaCurso(cursoGuardado);
-        }
-
-        @Test
-        void updateCurso_NewCurso_ErrorCrearClasesCurso()
-                throws InternalServerException, RepositoryException {
-            CursoService spyService = spy(cursoService);
-
-            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
-            doNothing().when(spyService).creaCarpetaCurso(cursoGuardado);
-            doThrow(new InternalServerException("Error")).when(spyService).creaClasesCurso(cursoGuardado, clases);
-
-            // Act
-            InternalServerException ex = assertThrows(InternalServerException.class,
-                    () -> spyService.updateCurso(curso));
-
-            // Assert
-            assertTrue(ex.getMessage().contains("Error"));
-            verify(cursoRepo).save(curso);
-            verify(spyService).creaCarpetaCurso(cursoGuardado);
-            verify(spyService).creaClasesCurso(cursoGuardado, clases);
         }
 
         @Test
@@ -800,6 +928,63 @@ class CursoServiceTest {
         }
 
         @Test
+        void updateCurso_NewCurso_ErrorCrearCarpeta()
+                throws InternalServerException {
+            CursoService spyService = spy(cursoService);
+
+            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
+            tempDir.toFile().setWritable(false);
+
+            // Act
+            InternalServerException ex = assertThrows(InternalServerException.class,
+                    () -> spyService.updateCurso(curso));
+
+            // Assert
+            assertTrue(ex.getMessage().contains("Error en crear la carpeta del curso."));
+            verify(cursoRepo).save(curso);
+            verify(spyService).creaCarpetaCurso(cursoGuardado);
+        }
+
+        @Test
+        void updateCurso_NewCurso_ErrorCrearClasesCurso()
+                throws InternalServerException, RepositoryException {
+            CursoService spyService = spy(cursoService);
+
+            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
+            doNothing().when(spyService).creaCarpetaCurso(cursoGuardado);
+            doThrow(new InternalServerException("Error")).when(spyService).creaClasesCurso(cursoGuardado, clases);
+
+            // Act
+            InternalServerException ex = assertThrows(InternalServerException.class,
+                    () -> spyService.updateCurso(curso));
+
+            // Assert
+            assertTrue(ex.getMessage().contains("Error"));
+            verify(cursoRepo).save(curso);
+            verify(spyService).creaCarpetaCurso(cursoGuardado);
+            verify(spyService).creaClasesCurso(cursoGuardado, clases);
+        }
+
+        @Test
+        void updateCurso_NewCurso_ErrorRepositoryInCrearClases()
+                throws InternalServerException, RepositoryException {
+            CursoService spyService = spy(cursoService);
+
+            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
+            when(claseRepo.save(any())).thenThrow(new IllegalArgumentException("save error"));
+
+            // Act
+            RepositoryException ex = assertThrows(RepositoryException.class,
+                    () -> spyService.updateCurso(curso));
+
+            // Assert
+            assertTrue(ex.getMessage().contains("Error en guardar la clase"));
+            verify(cursoRepo).save(curso);
+            verify(spyService).creaCarpetaCurso(cursoGuardado);
+            verify(spyService).creaClasesCurso(cursoGuardado, clases);
+        }
+
+        @Test
         void updateCurso_NewCurso_ErrorUpdateSSR()
                 throws InternalServerException, InternalComunicationException, RepositoryException {
             CursoService spyService = spy(cursoService);
@@ -818,6 +1003,106 @@ class CursoServiceTest {
             verify(cursoRepo).save(curso);
             verify(spyService).creaCarpetaCurso(cursoGuardado);
             verify(spyService).creaClasesCurso(cursoGuardado, clases);
+            verify(spyService).actualizarChatCurso(cursoGuardado);
+            verify(spyService).actualizarStreamCurso(cursoGuardado);
+            verify(spyService).updateSSR();
+        }
+
+        @Test
+        void updateCurso_NewCurso_SuccessfulUpdate()
+                throws InternalServerException, InternalComunicationException, RepositoryException, NotFoundException {
+
+            // 1. CONFIGURACIÓN DE MOCKS PARA LLAMADAS ASÍNCRONAS (WebClient)
+            lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
+
+            // Configuramos respuestas secuenciales para bodyToMono
+            // La primera llamada recibirá la del chat, la segunda la de stream
+            lenient().when(responseSpec.bodyToMono(String.class))
+                    .thenReturn(Mono.just("Curso chat actualizado con éxito!!!")) // 1ª invocación
+                    .thenReturn(Mono.just("Curso stream actualizado con éxito!!!")); // 2ª invocación
+
+            // 2. PREPARACIÓN DEL ESCENARIO
+            CursoService spyService = spy(cursoService);
+
+            // Mocks de repositorio
+            when(cursoRepo.save(any(Curso.class))).thenReturn(cursoGuardado);
+            when(claseRepo.save(clase1)).thenReturn(claseGuardada1);
+            when(claseRepo.save(clase2)).thenReturn(claseGuardada2);
+
+            // 3. EJECUCIÓN
+            Curso resp = spyService.updateCurso(curso);
+
+            // 4. ASERCIONES Y VERIFICACIONES
+            assertNotNull(resp);
+            assertEquals(cursoGuardado.getIdCurso(), resp.getIdCurso());
+
+            // Verificamos que los métodos del repositorio fueron llamados
+            // times(2) es correcto: uno para el save inicial y otro dentro de
+            // creaClasesCurso
+            verify(cursoRepo, times(2)).save(any(Curso.class));
+
+            // Verificamos llamadas a métodos internos
+            verify(spyService).creaCarpetaCurso(cursoGuardado);
+            verify(spyService).creaClasesCurso(cursoGuardado, clases);
+            verify(spyService).actualizarChatCurso(cursoGuardado);
+            verify(spyService).actualizarStreamCurso(cursoGuardado);
+            verify(spyService).updateSSR();
+
+            // Verificación técnica de la cadena WebClient
+            // Esperamos 2 posts: chat, stream
+            verify(webClient, times(2)).post();
+            verify(responseSpec, times(2)).bodyToMono(String.class);
+        }
+
+        @Test
+        void updateCurso_NewCurso_SuccessfulUpdate_EmptyClases()
+                throws InternalServerException, InternalComunicationException,
+                RepositoryException, NotFoundException, IOException {
+            curso.setClasesCurso(new ArrayList<>());
+
+            Path path = tempDir.resolve(curso.getIdCurso().toString());
+            Files.createDirectory(path);
+
+            CursoService spyService = spy(cursoService);
+
+            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
+
+            // Act
+            Curso resp = spyService.updateCurso(curso);
+
+            // Assert
+            assertNotNull(resp);
+            assertEquals(cursoGuardado, resp);
+            verify(cursoRepo).save(curso);
+            verify(spyService).creaCarpetaCurso(cursoGuardado);
+            verify(spyService).creaClasesCurso(cursoGuardado, new ArrayList<>());
+            verify(spyService).actualizarChatCurso(cursoGuardado);
+            verify(spyService).actualizarStreamCurso(cursoGuardado);
+            verify(spyService).updateSSR();
+        }
+
+        @Test
+        void updateCurso_NewCurso_SuccessfulUpdate_NoClases()
+                throws InternalServerException, InternalComunicationException,
+                RepositoryException, NotFoundException, IOException {
+            curso.setClasesCurso(null);
+
+            Path path = tempDir.resolve(curso.getIdCurso().toString());
+            Files.createDirectory(path);
+
+            CursoService spyService = spy(cursoService);
+
+            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
+
+            // Act
+            Curso resp = spyService.updateCurso(curso);
+
+            // Assert
+            assertNotNull(resp);
+            assertEquals(cursoGuardado, resp);
+            verify(cursoRepo).save(curso);
+            verify(spyService).creaCarpetaCurso(cursoGuardado);
+            verify(spyService).creaClasesCurso(cursoGuardado, null);
             verify(spyService).actualizarChatCurso(cursoGuardado);
             verify(spyService).actualizarStreamCurso(cursoGuardado);
             verify(spyService).updateSSR();
@@ -847,348 +1132,67 @@ class CursoServiceTest {
         }
 
         @Test
-        void updateCurso_NewCurso_ErrorRepositoryInCrearClases()
-                throws InternalServerException, RepositoryException {
+        void updateCurso_OldCurso_ErrorGuardarCurso() throws InternalServerException {
+            Long cursoId = 10L;
+            curso.setIdCurso(cursoId);
+
             CursoService spyService = spy(cursoService);
 
-            when(cursoRepo.save(curso)).thenReturn(cursoGuardado);
-            when(claseRepo.save(any())).thenThrow(new IllegalArgumentException("save error"));
+            when(cursoRepo.save(curso)).thenThrow(new IllegalArgumentException("save error"));
+
+            doNothing().when(spyService).creaCarpetaCurso(curso);
 
             // Act
             RepositoryException ex = assertThrows(RepositoryException.class,
                     () -> spyService.updateCurso(curso));
 
             // Assert
-            assertTrue(ex.getMessage().contains("Error en guardar la clase"));
+            assertTrue(ex.getMessage().contains("save error"));
             verify(cursoRepo).save(curso);
-            verify(spyService).creaCarpetaCurso(cursoGuardado);
-            verify(spyService).creaClasesCurso(cursoGuardado, clases);
+            verify(spyService).creaCarpetaCurso(curso);
+
         }
-    }
 
-    // ==========================
-    // Tests deleteCurso()
-    // ==========================
-    @Nested
-    class DeleteCursoTests {
-
-        private Long cursoId;
-        private Curso curso;
-        private Clase clase1;
-        private Clase clase2;
-
-        @BeforeEach
-        void setUp() throws IOException {
-            cursoId = 1L;
-            clase1 = new Clase();
-            clase1.setIdClase(10L);
-            clase2 = new Clase();
-            clase2.setIdClase(20L);
-            curso = new Curso();
+        @Test
+        void updateCurso_OldCurso_SuccessfulUpdate()
+                throws InternalServerException, InternalComunicationException, RepositoryException, NotFoundException,
+                IOException {
+            Long cursoId = 10L;
             curso.setIdCurso(cursoId);
-            curso.setClasesCurso(List.of(clase1, clase2));
-            clase1.setCursoClase(curso);
-            clase2.setCursoClase(curso);
+            clase1.setIdClase(25L);
+            clase2.setIdClase(null);
 
-            File cursoFile = new File(tempDir.toString(), cursoId.toString());
-            cursoFile.mkdir();
-            File clase1File = new File(cursoFile, clase1.getIdClase().toString());
-            clase1File.mkdir();
-            File fileClase1 = new File(clase1File, "clase1.mp4");
-            fileClase1.createNewFile();
-            File clase2File = new File(cursoFile, clase2.getIdClase().toString());
-            clase2File.mkdir();
-            File fileClase2 = new File(clase2File, "clase2.mp4");
-            fileClase2.createNewFile();
+            Path path = tempDir.resolve(cursoId.toString());
+            Files.createDirectory(path);
 
-            clase1.setDireccionClase(fileClase1.getPath());
-            clase2.setDireccionClase(fileClase2.getPath());
-        }
-
-        @Test
-        void deleteCurso_SuccessfulDeletion() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-
-            when(claseRepo.findById(clase1.getIdClase())).thenReturn(Optional.of(clase1));
-            when(claseRepo.findById(clase2.getIdClase())).thenReturn(Optional.of(clase2));
-
+            // 1. CONFIGURACIÓN DE MOCKS PARA LLAMADAS ASÍNCRONAS (WebClient)
             lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
 
-            // Tipado específico para evitar warnings y asegurar match exacto
-            lenient().when(responseSpec.bodyToMono(Boolean.class)).thenReturn(Mono.just(true));
-            lenient().when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.just("Éxito"));
-
-            Boolean resp = spyService.deleteCurso(cursoId);
-
-            assertTrue(resp);
-            verify(spyService).getCurso(cursoId);
-            verify(spyService, times(2)).deleteClase(any(Clase.class));
-            verify(webClient, atLeastOnce()).delete();
-        }
-
-        @Test
-        @DisplayName("Cobertura de FlatMaps y Errores HTTP en deleteCurso")
-        void deleteCurso_AsyncFlatMapCoverage() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-            doNothing().when(spyService).deleteClase(any(Clase.class));
-
-            // Simular respuesta de error para el flatMap
-            org.springframework.web.reactive.function.client.ClientResponse mockResponse = mock(
-                    org.springframework.web.reactive.function.client.ClientResponse.class);
-            when(mockResponse.bodyToMono(String.class)).thenReturn(Mono.just("Error Interno del Microservicio"));
-
-            // Interceptar onStatus para ejecutar la lambda (Cobertura total)
-            lenient().when(responseSpec.onStatus(any(), any())).thenAnswer(invocation -> {
-                java.util.function.Function<org.springframework.web.reactive.function.client.ClientResponse, Mono<? extends Throwable>> errorFunc = invocation
-                        .getArgument(1);
-                errorFunc.apply(mockResponse).subscribe(); // Dispara el código interno
-                return responseSpec;
-            });
-
-            // Forzar error en el flujo principal para cubrir onErrorResume
-            lenient().when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.error(new RuntimeException("Fail")));
-            lenient().when(responseSpec.bodyToMono(Boolean.class)).thenReturn(Mono.error(new RuntimeException("Fail")));
-
-            Boolean resp = spyService.deleteCurso(cursoId);
-
-            assertTrue(resp); // Sigue siendo true por el .onErrorResume(e -> Mono.empty())
-            verify(responseSpec, atLeastOnce()).onStatus(any(), any());
-        }
-
-        @Test
-        void deleteCurso_SuccessfulDeletion_NoClases() throws ServiceException {
-            curso.setClasesCurso(null);
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-
-            Boolean resp = spyService.deleteCurso(cursoId);
-
-            assertTrue(resp);
-            verify(spyService).deleteCarpetaCurso(cursoId);
-            verify(cursoRepo).deleteById(cursoId);
-        }
-
-        @Test
-        void deleteCurso_ErrorCursoNoEncontrado() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            // Si getCurso devuelve null o lanza excepción
-            doThrow(new EntityNotFoundException("No existe")).when(spyService).getCurso(cursoId);
-
-            assertThrows(EntityNotFoundException.class, () -> spyService.deleteCurso(cursoId));
-        }
-
-        @Test
-        void deleteCurso_ErrorDeleteClase() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-            doThrow(new ServiceException("Error clase")).when(spyService).deleteClase(any(Clase.class));
-
-            EntityNotFoundException ex = assertThrows(EntityNotFoundException.class,
-                    () -> spyService.deleteCurso(cursoId));
-            assertTrue(ex.getMessage().contains("Error borrar las clases"));
-        }
-
-        @Test
-        void deleteCurso_ErrorDeleteCarpeta() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-            doNothing().when(spyService).deleteClase(any(Clase.class));
-            doThrow(new InternalServerException("Error carpeta")).when(spyService).deleteCarpetaCurso(cursoId);
-
-            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
-        }
-
-        @Test
-        void deleteCurso_ErrorDeleteStream() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-            doNothing().when(spyService).deleteClase(any(Clase.class));
-            doThrow(new InternalComunicationException("Error stream")).when(spyService).deleteCursoStream(cursoId);
-
-            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
-        }
-
-        @Test
-        void deleteCurso_ErrorDeleteChat() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-            doNothing().when(spyService).deleteClase(any(Clase.class));
-            doThrow(new InternalComunicationException("Error chat")).when(spyService).deleteCursoChat(cursoId);
-
-            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
-        }
-
-        @Test
-        void deleteCurso_ErrorUpdateSSR() throws ServiceException {
-            CursoService spyService = spy(cursoService);
-            doReturn(curso).when(spyService).getCurso(cursoId);
-            doNothing().when(spyService).deleteClase(any(Clase.class));
-            doThrow(new InternalComunicationException("Error SSR")).when(spyService).updateSSR();
-
-            assertThrows(ServiceException.class, () -> spyService.deleteCurso(cursoId));
-        }
-    }
-
-    // ==========================
-    // Tests getAll()
-    // ==========================
-    @Nested
-    class GetAllTests {
-
-        @Test
-        void getAll_SuccessfulRetrieval() {
-            List<Curso> cursos = List.of(new Curso(), new Curso());
-            when(cursoRepo.findAll()).thenReturn(cursos);
-
-            List<Curso> resp = cursoService.getAll();
-
-            assertNotNull(resp);
-            assertEquals(cursos, resp);
-            verify(cursoRepo).findAll();
-        }
-    }
-
-    // ==========================
-    // Tests deleteClase()
-    // ==========================
-    @Nested
-    class DeleteClaseTests {
-
-        private Clase clase;
-
-        @BeforeEach
-        void setUp() {
-            clase = new Clase();
-            clase.setIdClase(1L);
-            Curso c = new Curso();
-            c.setIdCurso(100L);
-            clase.setCursoClase(c);
-        }
-
-        @Test
-        void deleteClase_SuccessfulDeletion_WithAsyncCoverage() throws ServiceException {
-            when(claseRepo.findById(clase.getIdClase())).thenReturn(Optional.of(clase));
-
-            // Configuramos WebClient para éxito
-            lenient().when(responseSpec.onStatus(any(), any())).thenReturn(responseSpec);
-            lenient().when(responseSpec.bodyToMono(Boolean.class)).thenReturn(Mono.just(true));
-            lenient().when(responseSpec.bodyToMono(String.class))
-                    .thenReturn(Mono.just("Clase chat borrado con exito!!!"));
+            // Configuramos respuestas secuenciales para bodyToMono
+            // La primera llamada recibirá la del chat, la segunda la de stream
+            lenient().when(responseSpec.bodyToMono(String.class)).thenReturn(Mono.just("ERROR!!!"));
 
             CursoService spyService = spy(cursoService);
-            // NO hacemos doNothing en los métodos asíncronos para que se ejecuten
-            doNothing().when(spyService).deleteCarpetaClase(clase);
-            doNothing().when(spyService).updateSSR();
 
-            spyService.deleteClase(clase);
-
-            verify(claseRepo).delete(clase);
-            verify(spyService).deleteClaseStream(clase);
-            verify(spyService).deleteClaseChat(clase);
-        }
-
-        @Test
-        void deleteClase_ErrorAsyncFlatMapCoverage() throws ServiceException {
-            when(claseRepo.findById(clase.getIdClase())).thenReturn(Optional.of(clase));
-
-            // 2. Forzamos el error para que pase por onErrorResume
-            when(responseSpec.bodyToMono(Boolean.class))
-                    .thenReturn(Mono.error(new RuntimeException("Conexion Fallida")));
-
-            CursoService spyService = spy(cursoService);
-            doNothing().when(spyService).deleteCarpetaClase(clase);
-            doNothing().when(spyService).updateSSR();
+            when(cursoRepo.save(curso)).thenReturn(curso);
+            doNothing().when(spyService).creaCarpetaCurso(curso);
 
             // Act
-            spyService.deleteClase(clase);
+            Curso resp = spyService.updateCurso(curso);
 
-            // Assert: El método no lanza excepción hacia fuera porque tienes .onErrorResume
-            // con Mono.empty()
-            verify(claseRepo).delete(clase);
-            verify(responseSpec, atLeastOnce()).onStatus(any(), any());
+            // Assert
+            assertNotNull(resp);
+            assertEquals(curso, resp);
+            verify(spyService).creaCarpetaCurso(curso);
+            verify(spyService).creaClasesCurso(curso, clases);
+            verify(spyService).actualizarChatCurso(curso);
+            verify(spyService).actualizarStreamCurso(curso);
+            verify(spyService).updateSSR();
         }
     }
 
-    // ==========================
-    // Tests subeVideo()
-    // ==========================
-    @Nested
-    class SubeVideoTests {
-
-        @Test
-        void subeVideo_SuccessfulUpload() throws InternalServerException, IOException {
-            MultipartFile file = mock(MultipartFile.class);
-            when(file.getOriginalFilename()).thenReturn("video.mp4");
-            when(file.getBytes()).thenReturn("test content".getBytes());
-
-            String resp = cursoService.subeVideo(file);
-
-            assertNotNull(resp);
-            assertTrue(resp.contains("video.mp4"));
-        }
-
-        @Test
-        void subeVideo_SuccessfulUpload_NoFileName() throws InternalServerException, IOException {
-            MultipartFile file = mock(MultipartFile.class);
-            when(file.getOriginalFilename()).thenReturn(null);
-            when(file.getBytes()).thenReturn("test content".getBytes());
-
-            String resp = cursoService.subeVideo(file);
-
-            assertNotNull(resp);
-            assertTrue(resp.contains("unknown_file"));
-        }
-
-        @Test
-        void subeVideo_ErrorIOException() throws IOException {
-            MultipartFile file = mock(MultipartFile.class);
-            when(file.getOriginalFilename()).thenReturn("video.mp4");
-            when(file.getBytes()).thenThrow(new IOException("io error"));
-
-            InternalServerException ex = assertThrows(InternalServerException.class,
-                    () -> cursoService.subeVideo(file));
-
-            assertTrue(ex.getMessage().contains("Error de IO al subir el video"));
-        }
-
-        @Test
-        void subeVideo_ErrorIllegalArgumentException() throws IOException {
-            MultipartFile file = mock(MultipartFile.class);
-            when(file.getOriginalFilename()).thenReturn("video.mp4");
-            when(file.getBytes()).thenThrow(new IllegalArgumentException("arg error"));
-
-            InternalServerException ex = assertThrows(InternalServerException.class,
-                    () -> cursoService.subeVideo(file));
-
-            assertTrue(ex.getMessage().contains("Error al subir el video"));
-        }
-
-        @Test
-        void subeVideo_ErrorIllegalStateException() throws IOException {
-            MultipartFile file = mock(MultipartFile.class);
-            when(file.getOriginalFilename()).thenReturn("video.mp4");
-            when(file.getBytes()).thenThrow(new IllegalStateException("state error"));
-
-            InternalServerException ex = assertThrows(InternalServerException.class,
-                    () -> cursoService.subeVideo(file));
-
-            assertTrue(ex.getMessage().contains("Error al subir el video"));
-        }
-
-        @Test
-        void subeVideo_ErrorRuntimeException() throws IOException {
-            MultipartFile file = mock(MultipartFile.class);
-            when(file.getOriginalFilename()).thenReturn("video.mp4");
-            when(file.getBytes()).thenThrow(new RuntimeException("runtime error"));
-
-            InternalServerException ex = assertThrows(InternalServerException.class,
-                    () -> cursoService.subeVideo(file));
-
-            assertTrue(ex.getMessage().contains("Error inesperado al subir el video"));
-        }
-    }
+    @Mock
+    private KafkaTemplate<String, Object> kafkaTemplate;
 
     // --- Mocks de Repositorios y Servicios ---
     @Mock
@@ -1221,6 +1225,7 @@ class CursoServiceTest {
     private CursoService cursoService;
     private final String backStreamURL = "http://mocked-stream-url";
     private final String backChatURL = "http://mocked-chat-url";
+    private final boolean kafka = false;
 
     @TempDir
     Path tempDir;
@@ -1253,10 +1258,12 @@ class CursoServiceTest {
                 tempDir.toString(),
                 backStreamURL,
                 backChatURL,
+                kafka,
                 cursoRepo,
                 claseRepo,
                 usuarioRepo,
                 initAppService,
-                webClientConfig);
+                webClientConfig,
+                kafkaTemplate);
     }
 }

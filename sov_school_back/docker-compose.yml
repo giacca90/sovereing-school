@@ -67,6 +67,38 @@ services:
         networks:
             - sovschool-network
 
+    sovschool-kafka:
+        image: sovschool-kafka
+        build:
+            context: .
+            dockerfile: Dockerfile.kafka
+        container_name: sovschool-kafka
+        hostname: sovschool-kafka
+        ports:
+            - "${KAFKA_PORT}:9092"
+        environment:
+            KAFKA_HEAP_OPTS: "-Xms192m -Xmx320m"
+            KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:InitiatingHeapOccupancyPercent=35"
+            KAFKA_NODE_ID: 1
+            KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+            KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://sovschool-kafka:29092,PLAINTEXT_HOST://localhost:${KAFKA_PORT}"
+            KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+            KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+            KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+            KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+            KAFKA_PROCESS_ROLES: "broker,controller"
+            KAFKA_CONTROLLER_QUORUM_VOTERS: "1@sovschool-kafka:29093"
+            KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092"
+            KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+            KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+            KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+            CLUSTER_ID: "Mk3OEYBSD3T240A8rIxWGQ"
+        networks:
+            - sovschool-network
+        volumes:
+            - sovschool-kafka-data:/var/lib/kafka/data
+            - sovschool-kafka-secrets:/etc/kafka/secrets
+
     sovschool-back-base:
         image: sovschool-back-base
         build:
@@ -163,6 +195,10 @@ networks:
 volumes:
     sovschool-fotos:
         name: sovschool-fotos
+    sovschool-kafka-data:
+        name: sovschool-kafka-data
+    sovschool-kafka-secrets:
+        name: sovschool-kafka-secrets
     sovschool-mongo-config:
         name: sovschool-mongo-config
     sovschool-mongo-data:

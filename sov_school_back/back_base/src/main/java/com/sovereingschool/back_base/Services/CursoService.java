@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -54,16 +55,20 @@ import reactor.core.publisher.Mono;
 @Transactional(propagation = Propagation.REQUIRED)
 public class CursoService implements ICursoService {
 
-    private CursoRepository cursoRepo;
-    private ClaseRepository claseRepo;
-    private InitAppService initAppService;
-    private WebClientConfig webClientConfig;
+    private final CursoRepository cursoRepo;
+    private final ClaseRepository claseRepo;
+    private final InitAppService initAppService;
+    private final WebClientConfig webClientConfig;
 
-    private Logger logger = LoggerFactory.getLogger(CursoService.class);
+    private final Logger logger = LoggerFactory.getLogger(CursoService.class);
 
-    private String backStreamURL;
+    private final String backStreamURL;
 
-    private String backChatURL;
+    private final String backChatURL;
+
+    private final boolean kafka;
+
+    private final KafkaTemplate<String, Object> kafkaTemplate;
 
     protected Path baseUploadDir;
 
@@ -83,11 +88,13 @@ public class CursoService implements ICursoService {
             @Value("${variable.VIDEOS_DIR}") String uploadDir,
             @Value("${variable.BACK_STREAM_DOCKER}") String backStreamURL,
             @Value("${variable.BACK_CHAT_DOCKER}") String backChatURL,
+            @Value("${variable.KAFKA:true}") boolean kafka,
             CursoRepository cursoRepo,
             ClaseRepository claseRepo,
             UsuarioRepository usuarioRepo,
             InitAppService initAppService,
-            WebClientConfig webClientConfig) {
+            WebClientConfig webClientConfig,
+            KafkaTemplate<String, Object> kafkaTemplate) {
         this.backStreamURL = backStreamURL;
         this.backChatURL = backChatURL;
         this.baseUploadDir = Paths.get(uploadDir);
@@ -95,6 +102,8 @@ public class CursoService implements ICursoService {
         this.claseRepo = claseRepo;
         this.initAppService = initAppService;
         this.webClientConfig = webClientConfig;
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafka = kafka;
     }
 
     /**
@@ -156,7 +165,7 @@ public class CursoService implements ICursoService {
                 }
             }
         } catch (Exception e) {
-            logger.error("CursoService: deleteCurso: Error en obtener el curso con ID {}: ", idCurso);
+            logger.error("CursoService: deleteCurso: Error en obtener el curso con ID {}: {}", idCurso, e.getMessage());
             throw new EntityNotFoundException(
                     "Error borrar las clases del curso con ID " + idCurso + ": " + e.getMessage());
         }
@@ -381,6 +390,14 @@ public class CursoService implements ICursoService {
         return curso;
     }
 
+    protected void actualizarChatCurso(Curso curso) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.actualizarChatCursoKafka(curso);
+        } else {
+            this.actualizarChatCursoHttp(curso);
+        }
+    }
+
     /**
      * Función para actualizar el chat del curso
      * 
@@ -388,7 +405,7 @@ public class CursoService implements ICursoService {
      * @throws InternalComunicationException
      * @throws InternalServerException
      */
-    protected void actualizarChatCurso(Curso curso) throws InternalComunicationException {
+    protected void actualizarChatCursoHttp(Curso curso) throws InternalComunicationException {
         try {
             logger.info("actualizarChatCurso: actualizando el chat del curso");
             WebClient webClient = webClientConfig.createSecureWebClient(backChatURL);
@@ -416,6 +433,42 @@ public class CursoService implements ICursoService {
         }
     }
 
+    protected void actualizarChatCursoKafka(Curso curso) throws InternalComunicationException {
+        try {
+            logger.info("actualizarChatCursoKafka: enviando evento de actualización de chat para el curso {}",
+                    curso.getIdCurso());
+
+            String topic = "sovschool.curso.chat.actualizar";
+            String key = String.valueOf(curso.getIdCurso());
+
+            kafkaTemplate.send(topic, key, curso)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error("Error al publicar actualización de chat del curso {} en Kafka: {}",
+                                    key, ex.getMessage(), ex);
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.info("Evento de chat enviado a topic={} partition={} offset={}",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error al enviar la actualización del curso al chat por Kafka: " + e.getMessage(), e);
+        }
+    }
+
+    protected void actualizarStreamCurso(Curso curso) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.actualizarStreamCursoKafka(curso);
+        } else {
+            this.actualizarStreamCursoHtml(curso);
+        }
+    }
+
     /**
      * Función para actualizar el streaming del curso
      * 
@@ -423,7 +476,7 @@ public class CursoService implements ICursoService {
      * @throws InternalComunicationException
      * @throws InternalServerException
      */
-    protected void actualizarStreamCurso(Curso curso) throws InternalComunicationException {
+    protected void actualizarStreamCursoHtml(Curso curso) throws InternalComunicationException {
         try {
             WebClient webClient = webClientConfig.createSecureWebClient(backStreamURL);
             webClient.post().uri("/actualizar_curso_stream")
@@ -451,6 +504,34 @@ public class CursoService implements ICursoService {
         } catch (Exception e) {
             throw new InternalComunicationException("Error en actualizar el curso en el streaming: " + e.getMessage(),
                     e);
+        }
+    }
+
+    protected void actualizarStreamCursoKafka(Curso curso) throws InternalComunicationException {
+        try {
+            logger.info("actualizarStreamCursoKafka: enviando evento de actualización de streaming para el curso {}",
+                    curso.getIdCurso());
+
+            String topic = "sovschool.curso.stream.actualizar";
+            String key = String.valueOf(curso.getIdCurso());
+
+            kafkaTemplate.send(topic, key, curso)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error("Error al publicar actualización de streaming del curso {} en Kafka: {}",
+                                    key, ex.getMessage(), ex);
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.info("Evento de streaming enviado a topic={} partition={} offset={}",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error al enviar la actualización del curso al streaming por Kafka: " + e.getMessage(), e);
         }
     }
 
@@ -608,6 +689,14 @@ public class CursoService implements ICursoService {
         }
     }
 
+    protected void deleteClaseChat(Clase clase) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.deleteClaseChatKafka(clase);
+        } else {
+            this.deleteClaseChatHttp(clase);
+        }
+    }
+
     /**
      * Función para eliminar el chat de la clase
      * 
@@ -616,7 +705,7 @@ public class CursoService implements ICursoService {
      * 
      *                                       TODO: Cambiar por Redis Stream
      */
-    protected void deleteClaseChat(Clase clase) throws InternalComunicationException {
+    protected void deleteClaseChatHttp(Clase clase) throws InternalComunicationException {
         try {
             WebClient webClient = webClientConfig.createSecureWebClient(backChatURL);
             webClient.delete()
@@ -644,6 +733,48 @@ public class CursoService implements ICursoService {
         }
     }
 
+    protected void deleteClaseChatKafka(Clase clase) throws InternalComunicationException {
+        if (clase == null || clase.getCursoClase() == null || clase.getCursoClase().getIdCurso() == null
+                || clase.getIdClase() == null) {
+            throw new InternalComunicationException(
+                    "Datos incompletos de Clase para enviar evento de borrado a Kafka");
+        }
+
+        String idCurso = clase.getCursoClase().getIdCurso().toString();
+        String idClase = clase.getIdClase().toString();
+        String payload = idCurso + ":" + idClase; // O un DTO serializado a JSON si prefieres campos explícitos
+        String topic = "sovschool.curso.chat.deleteClase";
+        try {
+            kafkaTemplate.send(topic, idClase, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de borrado de clase a Kafka (curso={}, clase={}): {}",
+                                    idCurso, idClase, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de borrado enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error en borrar la clase en el chat vía Kafka: " + e.getMessage(), e);
+        }
+    }
+
+    protected void deleteClaseStream(Clase clase) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.deleteClaseStreamKafka(clase);
+        } else {
+            this.deleteClaseStreamHtml(clase);
+        }
+    }
+
     /**
      * Función para eliminar el streaming de la clase
      * 
@@ -652,7 +783,7 @@ public class CursoService implements ICursoService {
      * 
      *                                       TODO: Cambiar por Redis Stream
      */
-    protected void deleteClaseStream(Clase clase) throws InternalComunicationException {
+    protected void deleteClaseStreamHtml(Clase clase) throws InternalComunicationException {
         try {
             // Obtener token
             WebClient webClient = webClientConfig.createSecureWebClient(backStreamURL);
@@ -683,13 +814,56 @@ public class CursoService implements ICursoService {
         }
     }
 
+    protected void deleteClaseStreamKafka(Clase clase) throws InternalComunicationException {
+        if (clase == null || clase.getCursoClase() == null || clase.getCursoClase().getIdCurso() == null
+                || clase.getIdClase() == null) {
+            throw new InternalComunicationException(
+                    "Datos incompletos de Clase para enviar evento de borrado a Kafka");
+        }
+
+        String idCurso = clase.getCursoClase().getIdCurso().toString();
+        String idClase = clase.getIdClase().toString();
+        String payload = idCurso + ":" + idClase;
+        String topic = "sovschool.curso.stream.deleteClase";
+
+        try {
+            kafkaTemplate.send(topic, idClase, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de borrado de clase a Kafka para streaming (curso={}, clase={}): {}",
+                                    idCurso, idClase, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de borrado de streaming enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error en borrar la clase en el streaming vía Kafka: " + e.getMessage(), e);
+        }
+    }
+
+    protected void deleteCursoChat(Long idCurso) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.deleteCursoChatKafka(idCurso);
+        } else {
+            this.deleteCursoChatHtml(idCurso);
+        }
+    }
+
     /**
      * Función para eliminar el chat del curso
      * 
      * @param idCurso id del curso
      * @throws InternalComunicationException
      */
-    protected void deleteCursoChat(Long idCurso) throws InternalComunicationException {
+    protected void deleteCursoChatHtml(Long idCurso) throws InternalComunicationException {
         try {
             WebClient webClientChat = webClientConfig.createSecureWebClient(backChatURL);
             webClientChat.delete()
@@ -721,13 +895,53 @@ public class CursoService implements ICursoService {
 
     }
 
+    protected void deleteCursoChatKafka(Long idCurso) throws InternalComunicationException {
+        if (idCurso == null) {
+            throw new InternalComunicationException(
+                    "El idCurso es nulo para enviar evento de borrado de curso a Kafka");
+        }
+
+        String payload = idCurso.toString();
+        String topic = "sovschool.curso.chat.deleteCurso";
+
+        try {
+            kafkaTemplate.send(topic, payload, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de borrado de curso a Kafka para chat (curso={}): {}",
+                                    idCurso, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de borrado de curso en chat enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error al enviar borrado de curso al microservicio de chat vía Kafka: " + e.getMessage(), e);
+        }
+    }
+
+    protected void deleteCursoStream(Long idCurso) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.deleteCursoStreamKafka(idCurso);
+        } else {
+            this.deleteCursoStreamHttp(idCurso);
+        }
+    }
+
     /**
      * Función para eliminar el streaming del curso
      * 
      * @param idCurso id del curso
      * @throws InternalComunicationException
      */
-    protected void deleteCursoStream(Long idCurso) throws InternalComunicationException {
+    protected void deleteCursoStreamHttp(Long idCurso) throws InternalComunicationException {
         try {
             WebClient webClient = webClientConfig.createSecureWebClient(backStreamURL);
             webClient.delete()
@@ -749,6 +963,38 @@ public class CursoService implements ICursoService {
                     .subscribe(res -> {
                         if (res == null || !res) {
                             logger.error("Error en borrar el curso en el servicio de reproducción");
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error al conectar con el microservicio de streaming: " + e.getMessage(), e);
+        }
+    }
+
+    protected void deleteCursoStreamKafka(Long idCurso) throws InternalComunicationException {
+        if (idCurso == null) {
+            throw new InternalComunicationException(
+                    "El idCurso es nulo para enviar evento de borrado de curso a Kafka");
+        }
+
+        String payload = idCurso.toString();
+        String topic = "sovschool.curso.stream.deleteCurso";
+
+        try {
+            kafkaTemplate.send(topic, payload, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de borrado de curso a Kafka para streaming (curso={}): {}",
+                                    idCurso, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de borrado de curso en streaming enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
                         }
                     });
         } catch (Exception e) {

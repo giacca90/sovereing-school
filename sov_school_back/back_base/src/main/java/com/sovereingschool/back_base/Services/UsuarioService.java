@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailSendException;
@@ -92,6 +93,9 @@ public class UsuarioService implements IUsuarioService {
     private final String frontURL;
     private final String uploadDir;
 
+    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final boolean kafka;
+
     /**
      * Constructor de UsuarioService
      *
@@ -122,7 +126,9 @@ public class UsuarioService implements IUsuarioService {
             @Value("${variable.BACK_CHAT_DOCKER}") String backChatURL,
             @Value("${variable.BACK_STREAM_DOCKER}") String backStreamURL,
             @Value("${variable.FRONT}") String frontURL,
-            @Value("${variable.FOTOS_DIR}") String uploadDir) {
+            @Value("${variable.FOTOS_DIR}") String uploadDir,
+            @Value("${variable.KAFKA:true}") boolean kafka,
+            KafkaTemplate<String, Object> kafkaTemplate) {
 
         this.passwordEncoder = passwordEncoder;
         this.usuarioRepo = usuarioRepo;
@@ -138,6 +144,70 @@ public class UsuarioService implements IUsuarioService {
         this.backStreamURL = backStreamURL;
         this.frontURL = frontURL;
         this.uploadDir = uploadDir;
+
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafka = kafka;
+    }
+
+    /**
+     * Función para cambiar los cursos del usuario
+     * 
+     * @param usuario Objeto Usuario con los datos del usuario
+     * @return Integer con el resultado de la operación
+     * @throws RepositoryException
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     * @throws IllegalStateException    si el usuario no está autenticado
+     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
+     *                                  a este recurso
+     *
+     */
+    @Override
+    public Integer changeCursosUsuario(CursosUsuario cursosUsuario) throws RepositoryException {
+        Usuario usuario = this.usuarioRepo.findUsuarioForId(cursosUsuario.idUsuario()).orElseThrow(() -> {
+            logger.error("Error en obtener el usuario con ID {}", cursosUsuario.idUsuario());
+            return new EntityNotFoundException("Error en obtener el usuario con ID " + cursosUsuario.idUsuario());
+        });
+        List<Curso> cursos = this.cursoRepo.findAllById(cursosUsuario.idsCursos());
+        usuario.setCursosUsuario(cursos);
+
+        try {
+            // Añadir el usuario al microservicio de stream
+            this.createUsuarioStream(usuario);
+
+            // Añadir el usuario al microservicio de chat
+            this.createUsuarioChat(usuario);
+        } catch (Exception e) {
+            logger.error("Error en cambiar los cursos del usuario: {}", e.getMessage());
+        }
+
+        return this.usuarioRepo.changeUsuarioForId(cursosUsuario.idUsuario(), usuario).orElseThrow(() -> {
+            logger.error("Error en cambiar los cursos del usuario");
+            return new RepositoryException("Error en cambiar los cursos del usuario");
+        });
+    }
+
+    /**
+     * Función para cambiar el plan del usuario
+     * 
+     * @param usuario Objeto Usuario con los datos del usuario
+     * @return Integer con el resultado de la operación
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     * @throws IllegalStateException    si el usuario no está autenticado
+     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
+     *                                  a este recurso
+     * 
+     */
+    @Override
+    public Integer changePlanUsuario(Usuario usuario) {
+        return this.usuarioRepo.changePlanUsuarioForId(usuario.getIdUsuario(), usuario.getPlanUsuario())
+                .orElseThrow(() -> {
+                    logger.error("Error en cambiar el plan del usuario");
+                    return new EntityNotFoundException("Error en cambiar el plan del usuario");
+                });
     }
 
     /**
@@ -212,216 +282,6 @@ public class UsuarioService implements IUsuarioService {
     }
 
     /**
-     * Función para obtener los datos del usuario
-     * 
-     * @param id_usuario ID del usuario
-     * @return Objeto Usuario con los datos del usuario
-     * @throws EntityNotFoundException si el usuario no existe
-     * 
-     */
-    @Override
-    public Usuario getUsuario(Long idUsuario) {
-        return this.usuarioRepo.findUsuarioForId(idUsuario).orElseThrow(() -> {
-            logger.error("Error en obtener el usuario con ID {}", idUsuario);
-            return new EntityNotFoundException("Error en obtener el usuario con ID " + idUsuario);
-        });
-    }
-
-    /**
-     * Función para obtener el nombre del usuario
-     * 
-     * @param id_usuario ID del usuario
-     * @return String con el nombre del usuario
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     * 
-     */
-    @Override
-    public String getNombreUsuario(Long idUsuario) {
-        return this.usuarioRepo.findNombreUsuarioForId(idUsuario).orElseThrow(() -> {
-            logger.error("Error en obtener el nombre del usuario con ID {}", idUsuario);
-            return new EntityNotFoundException("Error en obtener el nombre del usuario con ID " + idUsuario);
-        });
-    }
-
-    /**
-     * Función para obtener las fotos del usuario
-     * 
-     * @param id_usuario ID del usuario
-     * @return Lista de String con las fotos del usuario
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     * 
-     */
-    @Override
-    public List<String> getFotosUsuario(Long idUsuario) {
-        return this.usuarioRepo.findUsuarioForId(idUsuario)
-                .map(Usuario::getFotoUsuario)
-                .orElse(null);
-    }
-
-    /**
-     * Función para obtener el rol del usuario
-     * 
-     * @param id_usuario ID del usuario
-     * @return RoleEnum con el rol del usuario
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     *
-     */
-    @Override
-    public RoleEnum getRollUsuario(Long idUsuario) {
-        return this.usuarioRepo.findRollUsuarioForId(idUsuario).orElseThrow(() -> {
-            logger.error("Error en obtener el rol del usuario con ID {}", idUsuario);
-            return new EntityNotFoundException("Error en obtener el rol del usuario con ID " + idUsuario);
-        });
-    }
-
-    /**
-     * Función para obtener el plan del usuario
-     * 
-     * @param id_usuario ID del usuario
-     * @return Plan con el plan del usuario
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     *
-     */
-    @Override
-    public Plan getPlanUsuario(Long idUsuario) {
-        return this.usuarioRepo.findPlanUsuarioForId(idUsuario).orElseThrow(() -> {
-            logger.error("Error en obtener el plan del usuario con ID {}", idUsuario);
-            return new EntityNotFoundException("Error en obtener el plan del usuario con ID " + idUsuario);
-        });
-    }
-
-    /**
-     * Función para obtener los cursos del usuario
-     * 
-     * @param id_usuario ID del usuario
-     * @return Lista de Curso con los cursos del usuario
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     * @throws IllegalStateException    si el usuario no está autenticado
-     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
-     *                                  a este recurso
-     * 
-     */
-    @Override
-    public List<Curso> getCursosUsuario(Long idUsuario) throws Exception {
-        return this.usuarioRepo.findUsuarioForId(idUsuario)
-                .map(Usuario::getCursosUsuario)
-                .orElse(null);
-    }
-
-    /**
-     * Función para actualizar un usuario
-     * 
-     * @param usuario Objeto Usuario con los datos del usuario
-     * @return Usuario con los datos actualizados
-     * @throws InternalServerException
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     * @throws IllegalStateException    si el usuario no está autenticado
-     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
-     *                                  a este recurso
-     *
-     */
-    @Override
-    public Usuario updateUsuario(Usuario usuario) throws InternalServerException {
-        Usuario usuarioOld = this.getUsuario(usuario.getIdUsuario());
-
-        for (String foto : usuarioOld.getFotoUsuario()) {
-            if (!usuario.getFotoUsuario().contains(foto)) {
-                Path photoPath = null;
-                if (foto.contains("/")) {
-                    photoPath = Paths.get(uploadDir, foto.substring(foto.lastIndexOf("/") + 1));
-                } else {
-                    photoPath = Paths.get(uploadDir, foto);
-                }
-                try {
-                    if (Files.exists(photoPath)) {
-                        Files.delete(photoPath);
-                    } else {
-                        logger.error("La foto no existe: {}", photoPath.toString());
-                    }
-                } catch (IOException e) {
-                    throw new InternalServerException(
-                            "Error al eliminar la foto: " + photoPath.toString() + ": " + e.getMessage());
-                }
-            }
-        }
-
-        return this.usuarioRepo.save(usuario);
-    }
-
-    /**
-     * Función para cambiar el plan del usuario
-     * 
-     * @param usuario Objeto Usuario con los datos del usuario
-     * @return Integer con el resultado de la operación
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     * @throws IllegalStateException    si el usuario no está autenticado
-     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
-     *                                  a este recurso
-     * 
-     */
-    @Override
-    public Integer changePlanUsuario(Usuario usuario) {
-        return this.usuarioRepo.changePlanUsuarioForId(usuario.getIdUsuario(), usuario.getPlanUsuario())
-                .orElseThrow(() -> {
-                    logger.error("Error en cambiar el plan del usuario");
-                    return new EntityNotFoundException("Error en cambiar el plan del usuario");
-                });
-    }
-
-    /**
-     * Función para cambiar los cursos del usuario
-     * 
-     * @param usuario Objeto Usuario con los datos del usuario
-     * @return Integer con el resultado de la operación
-     * @throws RepositoryException
-     * @throws EntityNotFoundException  si el usuario no existe
-     * @throws RuntimeException         si ocurre un error en el servidor
-     * @throws IllegalArgumentException si el ID no es válido
-     * @throws IllegalStateException    si el usuario no está autenticado
-     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
-     *                                  a este recurso
-     *
-     */
-    @Override
-    public Integer changeCursosUsuario(CursosUsuario cursosUsuario) throws RepositoryException {
-        Usuario usuario = this.usuarioRepo.findUsuarioForId(cursosUsuario.idUsuario()).orElseThrow(() -> {
-            logger.error("Error en obtener el usuario con ID {}", cursosUsuario.idUsuario());
-            return new EntityNotFoundException("Error en obtener el usuario con ID " + cursosUsuario.idUsuario());
-        });
-        List<Curso> cursos = this.cursoRepo.findAllById(cursosUsuario.idsCursos());
-        usuario.setCursosUsuario(cursos);
-
-        try {
-            // Añadir el usuario al microservicio de stream
-            this.createUsuarioStream(usuario);
-
-            // Añadir el usuario al microservicio de chat
-            this.createUsuarioChat(usuario);
-        } catch (Exception e) {
-            logger.error("Error en cambiar los cursos del usuario: {}", e.getMessage());
-        }
-
-        return this.usuarioRepo.changeUsuarioForId(cursosUsuario.idUsuario(), usuario).orElseThrow(() -> {
-            logger.error("Error en cambiar los cursos del usuario");
-            return new RepositoryException("Error en cambiar los cursos del usuario");
-        });
-    }
-
-    /**
      * Función para eliminar un usuario
      * 
      * @param id ID del usuario
@@ -467,6 +327,90 @@ public class UsuarioService implements IUsuarioService {
     }
 
     /**
+     * Función para obtener todos los usuarios
+     * 
+     * @return Lista de Usuarios
+     * @throws RepositoryException
+     */
+    @Override
+    public List<Usuario> getAllUsuarios() throws RepositoryException {
+        return this.usuarioRepo.findAllWithCursos();
+    }
+
+    /**
+     * Función para obtener los cursos del usuario
+     * 
+     * @param id_usuario ID del usuario
+     * @return Lista de Curso con los cursos del usuario
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     * @throws IllegalStateException    si el usuario no está autenticado
+     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
+     *                                  a este recurso
+     * 
+     */
+    @Override
+    public List<Curso> getCursosUsuario(Long idUsuario) throws Exception {
+        return this.usuarioRepo.findUsuarioForId(idUsuario)
+                .map(Usuario::getCursosUsuario)
+                .orElse(null);
+    }
+
+    /**
+     * Función para obtener las fotos del usuario
+     * 
+     * @param id_usuario ID del usuario
+     * @return Lista de String con las fotos del usuario
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     * 
+     */
+    @Override
+    public List<String> getFotosUsuario(Long idUsuario) {
+        return this.usuarioRepo.findUsuarioForId(idUsuario)
+                .map(Usuario::getFotoUsuario)
+                .orElse(null);
+    }
+
+    /**
+     * Función para obtener el nombre del usuario
+     * 
+     * @param id_usuario ID del usuario
+     * @return String con el nombre del usuario
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     * 
+     */
+    @Override
+    public String getNombreUsuario(Long idUsuario) {
+        return this.usuarioRepo.findNombreUsuarioForId(idUsuario).orElseThrow(() -> {
+            logger.error("Error en obtener el nombre del usuario con ID {}", idUsuario);
+            return new EntityNotFoundException("Error en obtener el nombre del usuario con ID " + idUsuario);
+        });
+    }
+
+    /**
+     * Función para obtener el plan del usuario
+     * 
+     * @param id_usuario ID del usuario
+     * @return Plan con el plan del usuario
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     *
+     */
+    @Override
+    public Plan getPlanUsuario(Long idUsuario) {
+        return this.usuarioRepo.findPlanUsuarioForId(idUsuario).orElseThrow(() -> {
+            logger.error("Error en obtener el plan del usuario con ID {}", idUsuario);
+            return new EntityNotFoundException("Error en obtener el plan del usuario con ID " + idUsuario);
+        });
+    }
+
+    /**
      * Función para obtener los profesores
      * 
      * @return Lista de Usuarios
@@ -474,6 +418,40 @@ public class UsuarioService implements IUsuarioService {
     @Override
     public List<Usuario> getProfes() {
         return this.usuarioRepo.findProfes();
+    }
+
+    /**
+     * Función para obtener el rol del usuario
+     * 
+     * @param id_usuario ID del usuario
+     * @return RoleEnum con el rol del usuario
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     *
+     */
+    @Override
+    public RoleEnum getRollUsuario(Long idUsuario) {
+        return this.usuarioRepo.findRollUsuarioForId(idUsuario).orElseThrow(() -> {
+            logger.error("Error en obtener el rol del usuario con ID {}", idUsuario);
+            return new EntityNotFoundException("Error en obtener el rol del usuario con ID " + idUsuario);
+        });
+    }
+
+    /**
+     * Función para obtener los datos del usuario
+     * 
+     * @param id_usuario ID del usuario
+     * @return Objeto Usuario con los datos del usuario
+     * @throws EntityNotFoundException si el usuario no existe
+     * 
+     */
+    @Override
+    public Usuario getUsuario(Long idUsuario) {
+        return this.usuarioRepo.findUsuarioForId(idUsuario).orElseThrow(() -> {
+            logger.error("Error en obtener el usuario con ID {}", idUsuario);
+            return new EntityNotFoundException("Error en obtener el usuario con ID " + idUsuario);
+        });
     }
 
     /**
@@ -522,27 +500,64 @@ public class UsuarioService implements IUsuarioService {
     }
 
     /**
-     * Función para obtener todos los usuarios
+     * Función para actualizar un usuario
      * 
-     * @return Lista de Usuarios
-     * @throws RepositoryException
+     * @param usuario Objeto Usuario con los datos del usuario
+     * @return Usuario con los datos actualizados
+     * @throws InternalServerException
+     * @throws EntityNotFoundException  si el usuario no existe
+     * @throws RuntimeException         si ocurre un error en el servidor
+     * @throws IllegalArgumentException si el ID no es válido
+     * @throws IllegalStateException    si el usuario no está autenticado
+     * @throws AccessDeniedException    si el usuario no tiene permiso para acceder
+     *                                  a este recurso
+     *
      */
     @Override
-    public List<Usuario> getAllUsuarios() throws RepositoryException {
-        return this.usuarioRepo.findAllWithCursos();
+    public Usuario updateUsuario(Usuario usuario) throws InternalServerException {
+        Usuario usuarioOld = this.getUsuario(usuario.getIdUsuario());
+
+        for (String foto : usuarioOld.getFotoUsuario()) {
+            if (!usuario.getFotoUsuario().contains(foto)) {
+                Path photoPath = null;
+                if (foto.contains("/")) {
+                    photoPath = Paths.get(uploadDir, foto.substring(foto.lastIndexOf("/") + 1));
+                } else {
+                    photoPath = Paths.get(uploadDir, foto);
+                }
+                try {
+                    if (Files.exists(photoPath)) {
+                        Files.delete(photoPath);
+                    } else {
+                        logger.error("La foto no existe: {}", photoPath.toString());
+                    }
+                } catch (IOException e) {
+                    throw new InternalServerException(
+                            "Error al eliminar la foto: " + photoPath.toString() + ": " + e.getMessage());
+                }
+            }
+        }
+
+        return this.usuarioRepo.save(usuario);
+    }
+
+    protected void createUsuarioChat(Usuario usuario) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.createUsuarioChatKafka(usuario);
+        } else {
+            this.createUsuarioChatHttp(usuario);
+        }
     }
 
     /**
      * Función para crear el chat del usuario
      * Se llama cuando un usuario adquiere un curso
      * 
-     * TODO: Cambiar por Redis Stream
-     * 
      * @param usuario Usuario a crear el chat
      * @throws InternalComunicationException
      * 
      */
-    protected void createUsuarioChat(Usuario usuario) throws InternalComunicationException {
+    protected void createUsuarioChatHttp(Usuario usuario) throws InternalComunicationException {
         try {
             WebClient webClient = webClientConfig.createSecureWebClient(backChatURL);
             webClient.post()
@@ -571,19 +586,58 @@ public class UsuarioService implements IUsuarioService {
         }
     }
 
+    protected void createUsuarioChatKafka(Usuario usuario) throws InternalComunicationException {
+        if (usuario == null) {
+            throw new InternalComunicationException(
+                    "El objeto Usuario es nulo para enviar evento de creación a Kafka");
+        }
+
+        String key = String.valueOf(usuario.getIdUsuario());
+        String topic = "sovschool.usuario.chat.crear";
+
+        try {
+            kafkaTemplate.send(topic, key, usuario)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de creación de usuario a Kafka para chat (usuario={}): {}",
+                                    key, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de creación de usuario en chat enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error en crear el usuario en el chat vía Kafka: " + e.getMessage());
+        }
+    }
+
+    protected void createUsuarioStream(Usuario usuario) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.createUsuarioStreamKafka(usuario);
+        } else {
+            this.createUsuarioStreamHttp(usuario);
+        }
+    }
+
     /**
      * Función para crear el streaming del usuario
      * 
-     * TODO: Cambiar por Redis Stream
      * 
      * @param usuarioInsertado Usuario a crear el streaming
      * @throws InternalComunicationException
      * 
      */
-    protected void createUsuarioStream(Usuario usuario) throws InternalComunicationException {
+    protected void createUsuarioStreamHttp(Usuario usuario) throws InternalComunicationException {
         try {
             List<Curso> cursos = usuario.getCursosUsuario();
-            cursos.forEach((curso) -> {
+            cursos.forEach(curso -> {
                 curso.setProfesoresCurso(null);
             });
             usuario.setCursosUsuario(cursos);
@@ -616,28 +670,138 @@ public class UsuarioService implements IUsuarioService {
         }
     }
 
-    /**
-     * Función para actualizar el SSR
-     * 
-     * @throws InternalComunicationException
-     */
-    protected void updateSSR() throws InternalComunicationException {
+    protected void createUsuarioStreamKafka(Usuario usuario) throws InternalComunicationException {
+        if (usuario == null) {
+            throw new InternalComunicationException(
+                    "El objeto Usuario es nulo para enviar evento de creación a Kafka");
+        }
+
+        String key = String.valueOf(usuario.getIdUsuario());
+        String topic = "sovschool.usuario.stream.crear";
+
         try {
-            this.initAppService.refreshSSR();
+            List<Curso> cursos = usuario.getCursosUsuario();
+            if (cursos != null) {
+                cursos.forEach(curso -> {
+                    if (curso != null) {
+                        curso.setProfesoresCurso(null);
+                    }
+                });
+                usuario.setCursosUsuario(cursos);
+            }
+
+            kafkaTemplate.send(topic, key, usuario)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de creación de usuario a Kafka para streaming (usuario={}): {}",
+                                    key, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de creación de usuario en streaming enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
         } catch (Exception e) {
-            throw new InternalComunicationException("Error en actualizar el SSR: " + e.getMessage());
+            throw new InternalComunicationException(
+                    "Error en crear el usuario en el stream: " + e.getMessage());
+        }
+    }
+
+    protected void deleteUsuarioChat(Long id) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.deleteUsuarioChatKafka(id);
+        } else {
+            this.deleteUsuarioChatHttp(id);
+        }
+    }
+
+    /**
+     * Función para eliminar el chat del usuario
+     * 
+     * @param id ID del usuario
+     * @throws InternalComunicationException
+     * 
+     *                                       TODO: Cambiar por Redis Stream
+     */
+    protected void deleteUsuarioChatHttp(Long id) throws InternalComunicationException {
+        try {
+            WebClient webClientStream = webClientConfig.createSecureWebClient(backChatURL);
+            webClientStream.delete().uri("/delete_usuario_chat/" + id)
+                    .retrieve()
+                    .onStatus(
+                            HttpStatusCode::isError,
+                            response -> response.bodyToMono(String.class).flatMap(errorBody -> {
+                                logger.error("!!!!Error HTTP del microservicio de stream: {}", errorBody);
+                                return Mono.error(new RuntimeException("Error del microservicio: " + errorBody));
+                            }))
+                    .bodyToMono(String.class)
+                    .onErrorResume(e -> {
+                        logger.error("Error al conectar con el microservicio de stream: {}", e.getMessage());
+                        return Mono.empty(); // Continuar sin interrumpir la aplicación
+                    }).subscribe(res -> {
+                        // Maneja el resultado cuando esté disponible
+                        if (res == null || !res.equals("Usuario chat borrado con exito!!!")) {
+                            logger.error("Error en borrar el chat del usuario");
+                            logger.error(res);
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException("Error en borrar el chat del usuario: " + e.getMessage());
+        }
+    }
+
+    protected void deleteUsuarioChatKafka(Long id) throws InternalComunicationException {
+        if (id == null) {
+            throw new InternalComunicationException(
+                    "El id de usuario es nulo para enviar evento de borrado a Kafka");
+        }
+
+        String payload = id.toString();
+        String topic = "sovschool.usuario.chat.borrar";
+
+        try {
+            kafkaTemplate.send(topic, payload, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de borrado de usuario a Kafka para chat (usuarioId={}): {}",
+                                    id, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de borrado de usuario en chat enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (Exception e) {
+            throw new InternalComunicationException(
+                    "Error en borrar el chat del usuario: " + e.getMessage());
+        }
+    }
+
+    protected void deleteUsuarioStream(Long id) throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            this.deleteUsuarioStreamKafka(id);
+        } else {
+            this.deleteUsuarioStreamHttp(id);
         }
     }
 
     /**
      * Función para eliminar el streaming del usuario
      * 
-     * TODO: Cambiar por Redis Stream
-     * 
      * @param id ID del usuario
      * @throws InternalComunicationException
      */
-    protected void deleteUsuarioStream(Long id) throws InternalComunicationException {
+    protected void deleteUsuarioStreamHttp(Long id) throws InternalComunicationException {
         try {
             WebClient webClientStream = webClientConfig.createSecureWebClient(backStreamURL);
             webClientStream.delete().uri("/deleteUsuarioStream/" + id)
@@ -664,38 +828,48 @@ public class UsuarioService implements IUsuarioService {
         }
     }
 
-    /**
-     * Función para eliminar el chat del usuario
-     * 
-     * @param id ID del usuario
-     * @throws InternalComunicationException
-     * 
-     *                                       TODO: Cambiar por Redis Stream
-     */
-    protected void deleteUsuarioChat(Long id) throws InternalComunicationException {
+    protected void deleteUsuarioStreamKafka(Long id) throws InternalComunicationException {
+        if (id == null) {
+            throw new InternalComunicationException(
+                    "El id de usuario es nulo para enviar evento de borrado a Kafka");
+        }
+
+        String payload = id.toString();
+        String topic = "sovschool.usuario.stream.borrar";
+
         try {
-            WebClient webClientStream = webClientConfig.createSecureWebClient(backChatURL);
-            webClientStream.delete().uri("/delete_usuario_chat/" + id)
-                    .retrieve()
-                    .onStatus(
-                            HttpStatusCode::isError,
-                            response -> response.bodyToMono(String.class).flatMap(errorBody -> {
-                                logger.error("!!!!Error HTTP del microservicio de stream: {}", errorBody);
-                                return Mono.error(new RuntimeException("Error del microservicio: " + errorBody));
-                            }))
-                    .bodyToMono(String.class)
-                    .onErrorResume(e -> {
-                        logger.error("Error al conectar con el microservicio de stream: {}", e.getMessage());
-                        return Mono.empty(); // Continuar sin interrumpir la aplicación
-                    }).subscribe(res -> {
-                        // Maneja el resultado cuando esté disponible
-                        if (res == null || !res.equals("Usuario chat borrado con exito!!!")) {
-                            logger.error("Error en borrar el chat del usuario");
-                            logger.error(res);
+            kafkaTemplate.send(topic, payload, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error(
+                                    "Error al enviar evento de borrado de usuario a Kafka para streaming (usuarioId={}): {}",
+                                    id, ex.getMessage());
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de borrado de usuario en streaming enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
                         }
                     });
         } catch (Exception e) {
-            throw new InternalComunicationException("Error en borrar el chat del usuario: " + e.getMessage());
+            throw new InternalComunicationException(
+                    "Error en eliminar el usuario del stream: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Función para actualizar el SSR
+     * 
+     * @throws InternalComunicationException
+     */
+    protected void updateSSR() throws InternalComunicationException {
+        try {
+            this.initAppService.refreshSSR();
+        } catch (Exception e) {
+            throw new InternalComunicationException("Error en actualizar el SSR: " + e.getMessage());
         }
     }
 

@@ -36,11 +36,11 @@ import jakarta.persistence.EntityNotFoundException;
 @PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
 public class ChatController {
 
-    private SimpMessagingTemplate messagingTemplate;
-    private InitChatService initChatService;
-    private CursoChatService cursoChatService;
+    private final SimpMessagingTemplate messagingTemplate;
+    private final InitChatService initChatService;
+    private final CursoChatService cursoChatService;
 
-    private Logger logger = LoggerFactory.getLogger(ChatController.class);
+    private final Logger logger = LoggerFactory.getLogger(ChatController.class);
 
     /**
      * Constructor de ChatController
