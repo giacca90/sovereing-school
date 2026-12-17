@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -31,15 +32,18 @@ import reactor.core.publisher.Mono;
 @Transactional
 public class InitAppService implements IInitAppService {
 
-    private CursoRepository cursoRepo;
-    private ClaseRepository claseRepo;
-    private UsuarioRepository usuarioRepo;
-    private JwtUtil jwtUtil;
-    private WebClientConfig webClientConfig;
+    private final CursoRepository cursoRepo;
+    private final ClaseRepository claseRepo;
+    private final UsuarioRepository usuarioRepo;
+    private final JwtUtil jwtUtil;
+    private final WebClientConfig webClientConfig;
 
-    private Logger logger = LoggerFactory.getLogger(InitAppService.class);
+    private final Logger logger = LoggerFactory.getLogger(InitAppService.class);
 
-    private String frontDocker;
+    private final String frontDocker;
+
+    private final boolean kafka;
+    private final KafkaTemplate<String, Object> kafkaTemplate;
 
     /**
      * Constructor de InitAppService
@@ -56,23 +60,19 @@ public class InitAppService implements IInitAppService {
             ClaseRepository claseRepo,
             UsuarioRepository usuarioRepo,
             JwtUtil jwtUtil,
-            WebClientConfig webClientConfig) {
-        this.frontDocker = frontDocker;
-        this.cursoRepo = cursoRepo;
-        this.claseRepo = claseRepo;
-        this.usuarioRepo = usuarioRepo;
-        this.jwtUtil = jwtUtil;
-        this.webClientConfig = webClientConfig;
-    }
-
-    /**
-     * Función para obtener los profesores
-     * 
-     * @return Lista de Usuarios
-     */
-    @Override
-    public List<Usuario> getProfesores() {
-        return this.usuarioRepo.getInit();
+            WebClientConfig webClientConfig,
+            @Value("${variable.KAFKA:true}") boolean kafka,
+            KafkaTemplate<String, Object> kafkaTemplate) {
+        {
+            this.frontDocker = frontDocker;
+            this.cursoRepo = cursoRepo;
+            this.claseRepo = claseRepo;
+            this.usuarioRepo = usuarioRepo;
+            this.jwtUtil = jwtUtil;
+            this.webClientConfig = webClientConfig;
+            this.kafkaTemplate = kafkaTemplate;
+            this.kafka = kafka;
+        }
     }
 
     /**
@@ -128,12 +128,31 @@ public class InitAppService implements IInitAppService {
     }
 
     /**
+     * Función para obtener los profesores
+     * 
+     * @return Lista de Usuarios
+     */
+    @Override
+    public List<Usuario> getProfesores() {
+        return this.usuarioRepo.getInit();
+    }
+
+    @Override
+    public void refreshSSR() throws InternalComunicationException {
+        if (Boolean.TRUE.equals(this.kafka)) {
+            logger.info("Kafka");
+            this.refreshSSRKafka();
+        } else {
+            this.refreshSSRHttp();
+        }
+    }
+
+    /**
      * Función para actualizar el SSR
      * 
      * @throws InternalComunicationException
      */
-    @Override
-    public void refreshSSR() throws InternalComunicationException {
+    public void refreshSSRHttp() throws InternalComunicationException {
         try {
             InitApp init = this.getInit();
 
@@ -162,6 +181,38 @@ public class InitAppService implements IInitAppService {
                         }
                     });
 
+        } catch (Exception e) {
+            throw new InternalComunicationException("Error al actualizar el SSR: " + e.getMessage());
+        }
+    }
+
+    public void refreshSSRKafka() throws InternalComunicationException {
+        try {
+            InitApp init = this.getInit();
+            if (init == null) {
+                throw new InternalComunicationException("El objeto InitApp es nulo para refrescar el caché del SSR");
+            }
+
+            String topic = "sovschool.ssr.cache.actualizar";
+            String key = "global-init";
+
+            kafkaTemplate.send(topic, key, init)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            logger.error("Error al enviar evento de actualización de caché al SSR vía Kafka: {}",
+                                    ex.getMessage(), ex);
+                            return;
+                        }
+                        if (result != null && result.getRecordMetadata() != null) {
+                            logger.debug(
+                                    "Evento de refresco de caché SSR enviado a Kafka [topic={}, partition={}, offset={}]",
+                                    result.getRecordMetadata().topic(),
+                                    result.getRecordMetadata().partition(),
+                                    result.getRecordMetadata().offset());
+                        }
+                    });
+        } catch (InternalComunicationException e) {
+            throw e;
         } catch (Exception e) {
             throw new InternalComunicationException("Error al actualizar el SSR: " + e.getMessage());
         }

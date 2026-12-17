@@ -14,14 +14,19 @@ services:
         volumes:
             - /etc/letsencrypt/live/giacca90.ddns.net/cert.pem:/certs/cert.pem:ro
             - /etc/letsencrypt/live/giacca90.ddns.net/privkey.pem:/certs/key.pem:ro
-
         networks:
             - sovschool-network
         depends_on:
-            - sovschool-back-base
-            - sovschool-back-chat
-            - sovschool-back-stream
-            - sovschool-rtmp
+            sovschool-back-base:
+                condition: service_started
+            sovschool-back-chat:
+                condition: service_started
+            sovschool-back-stream:
+                condition: service_started
+            sovschool-rtmp:
+                condition: service_started
+            sovschool-kafka:
+                condition: service_healthy
 
     sovschool-postgres:
         image: sovschool-postgres
@@ -93,6 +98,12 @@ services:
             KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
             KAFKA_LOG_DIRS: "/var/lib/kafka/data"
             CLUSTER_ID: "Mk3OEYBSD3T240A8rIxWGQ"
+        healthcheck:
+            test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/29092'"]
+            interval: 5s
+            timeout: 5s
+            retries: 20
+            start_period: 15s
         networks:
             - sovschool-network
         volumes:
@@ -126,6 +137,7 @@ services:
         depends_on:
             - sovschool-postgres
             - sovschool-mongo
+            - sovschool-kafka
 
     sovschool-back-chat:
         image: sovschool-back-chat
@@ -153,6 +165,7 @@ services:
         depends_on:
             - sovschool-postgres
             - sovschool-mongo
+            - sovschool-kafka
 
     sovschool-back-stream:
         image: sovschool-back-stream
@@ -186,6 +199,7 @@ services:
             - sovschool-postgres
             - sovschool-mongo
             - sovschool-rtmp
+            - sovschool-kafka
 
 networks:
     sovschool-network:

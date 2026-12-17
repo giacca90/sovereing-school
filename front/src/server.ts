@@ -3,6 +3,7 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
+import { Kafka, logLevel } from 'kafkajs';
 import fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
@@ -18,6 +19,32 @@ const app = express();
 
 // Wrapper para middlewares async
 const asyncHandler = (fn: any) => (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req, res, next)).catch(next);
+
+const TOPIC_REFRESH_CACHE = 'sovschool.ssr.cache.actualizar';
+
+const brokers = (process.env['KAFKA_BROKERS'] ?? 'localhost:9092')
+	.split(',')
+	.map((b) => b.trim())
+	.filter(Boolean);
+
+const kafka = new Kafka({
+	clientId: process.env['KAFKA_CLIENT_ID'] ?? 'sovschool-ssr',
+	brokers,
+	logLevel: logLevel.WARN,
+});
+
+const consumer = kafka.consumer({
+	groupId: process.env['KAFKA_CONSUMER_GROUP_ID'] ?? 'sovschool-ssr-group',
+	sessionTimeout: 30000,
+	heartbeatInterval: 3000,
+	retry: {
+		initialRetryTime: 300,
+		retries: 5,
+	},
+});
+
+let consumerStarted = false;
+let shuttingDown = false;
 
 // Middleware
 app.use(express.json());
@@ -50,10 +77,13 @@ app.use(
 			const payload = verificarJwt(token);
 			if (payload) {
 				try {
-					if (!payload.idUsuario) return;
+					if (!payload.idUsuario) {
+						res.clearCookie('ssrUserToken');
+						res.locals['usuario'] = null;
+						return next();
+					}
 					const usuario = await fetchUsuario(payload.idUsuario);
 					res.locals['usuario'] = usuario || null;
-					(globalThis as any).ssrUsuario = usuario || null;
 
 					res.cookie('ssrUserToken', token, {
 						httpOnly: true,
@@ -64,14 +94,13 @@ app.use(
 				} catch (err) {
 					console.error('[SSR] Error al obtener usuario:', err);
 					res.locals['usuario'] = null;
-					(globalThis as any).ssrUsuario = null;
 				}
 			} else {
 				res.clearCookie('ssrUserToken');
+				res.locals['usuario'] = null;
 			}
 		} else {
 			res.locals['usuario'] = null;
-			(globalThis as any).ssrUsuario = null;
 		}
 
 		next();
@@ -87,7 +116,7 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 /**
  * Función para obtener usuario desde backend
  * @param idUsuario Number
- * @returns  Promise<Usuario | null>
+ * @returns Promise<Usuario | null>
  */
 async function fetchUsuario(idUsuario: number): Promise<Usuario | null> {
 	const BACK_BASE = process.env['BACK_BASE_DOCKER'] || 'https://localhost:8080';
@@ -124,6 +153,64 @@ app.post(
 		}
 	}),
 );
+
+// Refresh cache kafka
+export async function startRefreshCacheConsumer(): Promise<void> {
+	if (consumerStarted) return;
+
+	console.log('[kafka-ssr] Conectando consumidor a brokers:', brokers.join(','));
+	await consumer.connect();
+	await consumer.subscribe({
+		topic: TOPIC_REFRESH_CACHE,
+		fromBeginning: false,
+	});
+	console.log(`[kafka-ssr] Suscrito al topic ${TOPIC_REFRESH_CACHE}`);
+
+	await consumer.run({
+		eachMessage: async ({ topic, partition, message }) => {
+			const rawPayload = message.value?.toString() ?? '';
+
+			if (!rawPayload.trim()) {
+				console.warn(`[kafka-ssr] Mensaje vacío recibido en ${topic} [partition=${partition}, offset=${message.offset}]`);
+				return;
+			}
+
+			try {
+				const parsed: unknown = JSON.parse(rawPayload);
+
+				if (!parsed || typeof parsed !== 'object') {
+					throw new Error('Payload de Init inválido: no es un objeto JSON');
+				}
+
+				const newInit = parsed as Init;
+				setGlobalInitCache(newInit);
+				console.log(`[kafka-ssr] Cache global actualizado [partition=${partition}, offset=${message.offset}]`);
+			} catch (e) {
+				console.error('[kafka-ssr] Error al actualizar cache SSR:', e);
+			}
+		},
+	});
+
+	consumerStarted = true;
+}
+
+async function startRefreshCacheConsumerWithRetry(delayMs = 5000): Promise<void> {
+	while (!shuttingDown && !consumerStarted) {
+		try {
+			await startRefreshCacheConsumer();
+			return;
+		} catch (err) {
+			if (shuttingDown) return;
+			console.error(`[kafka-ssr] Fallo al iniciar consumidor, reintentando en ${delayMs}ms:`, err);
+			await new Promise((resolve) => setTimeout(resolve, delayMs));
+		}
+	}
+}
+
+export async function stopRefreshCacheConsumer(): Promise<void> {
+	consumerStarted = false;
+	await consumer.disconnect();
+}
 
 // SSR login
 app.post(
@@ -191,7 +278,25 @@ app.use(
 	}),
 );
 
-// HTTPS server
+const shutdown = async (signal: string) => {
+	if (shuttingDown) return;
+	shuttingDown = true;
+	console.log(`[kafka-ssr] Recibida señal ${signal}, cerrando consumidor...`);
+	try {
+		await stopRefreshCacheConsumer();
+	} catch (err) {
+		console.error('[kafka-ssr] Error al desconectar consumidor:', err);
+	}
+	process.exit(0);
+};
+
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+
+// Arrancar consumidor Kafka en producción (main) y en dev (npm run dev)
+void startRefreshCacheConsumerWithRetry();
+
+// HTTPS / HTTP server
 if (isMainModule(import.meta.url)) {
 	const key = fs.readFileSync('/certs/key.pem');
 	const cert = fs.readFileSync('/certs/cert.pem');
@@ -215,6 +320,8 @@ if (isMainModule(import.meta.url)) {
 	// Servidor HTTPS/HTTP1.1 seguro (puerto 4200)
 	// ------------------------------
 	https.createServer({ key, cert }, app).listen(4200, () => console.log('🔒 Servidor HTTPS escuchando en ' + URL));
+} else {
+	console.info('[kafka-ssr] Ejecutado fuera del entry point principal (modo dev/SSR runner)');
 }
 
 export const reqHandler = createNodeRequestHandler(app);

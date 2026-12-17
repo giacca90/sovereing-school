@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import com.sovereingschool.back_base.Configurations.WebClientConfig;
@@ -41,66 +42,32 @@ import reactor.core.publisher.Mono;
 class InitAppServiceTest {
 
     // ==========================
-    // Tests getProfesores()
-    // ==========================
-    @Nested
-    class GetProfesoresTests {
-
-        /**
-         * Prueba la obtención exitosa de la lista de profesores.
-         */
-        @Test
-        void getProfesores_SuccessfulRetrieval() {
-            // Arrange
-            List<Usuario> expectedProfesores = Arrays.asList(
-                    Usuario.builder()
-                            .idUsuario(1L)
-                            .nombreUsuario("Prof1")
-                            .fotoUsuario(Arrays.asList("foto1"))
-                            .presentacion("presentacion1")
-                            .rollUsuario(RoleEnum.PROF)
-                            .build(),
-                    Usuario.builder()
-                            .idUsuario(2L)
-                            .nombreUsuario("Prof2")
-                            .fotoUsuario(Arrays.asList("foto2"))
-                            .presentacion("presentacion2")
-                            .rollUsuario(RoleEnum.PROF)
-                            .build());
-            when(usuarioRepo.getInit()).thenReturn(expectedProfesores);
-
-            // Act
-            List<Usuario> result = initAppService.getProfesores();
-
-            // Assert
-            assertNotNull(result);
-            assertEquals(expectedProfesores, result);
-            verify(usuarioRepo).getInit();
-        }
-
-        /**
-         * Prueba la obtención de la lista de profesores cuando está vacía.
-         */
-        @Test
-        void getProfesores_EmptyList() {
-            // Arrange
-            when(usuarioRepo.getInit()).thenReturn(Arrays.asList());
-
-            // Act
-            List<Usuario> result = initAppService.getProfesores();
-
-            // Assert
-            assertNotNull(result);
-            assertEquals(0, result.size());
-            verify(usuarioRepo).getInit();
-        }
-    }
-
-    // ==========================
     // Tests getInit()
     // ==========================
     @Nested
     class GetInitTests {
+
+        @Test
+        void getInit_EmptyLists() {
+            // Arrange
+            when(usuarioRepo.getInit()).thenReturn(Arrays.asList());
+            when(cursoRepo.getAllCursos()).thenReturn(Arrays.asList());
+            when(usuarioRepo.count()).thenReturn(0L);
+            when(cursoRepo.count()).thenReturn(0L);
+            when(claseRepo.count()).thenReturn(0L);
+
+            // Act
+            InitApp result = initAppService.getInit();
+
+            // Assert
+            assertNotNull(result);
+            assertEquals(0, result.profesInit().size());
+            assertEquals(0, result.cursosInit().size());
+            assertEquals(0, result.estadistica().profesores());
+            assertEquals(0, result.estadistica().alumnos());
+            assertEquals(0, result.estadistica().cursos());
+            assertEquals(0, result.estadistica().clases());
+        }
 
         /**
          * Prueba la obtención exitosa de la información de inicio de la aplicación.
@@ -155,28 +122,6 @@ class InitAppServiceTest {
              */
             verify(claseRepo).count();
         }
-
-        @Test
-        void getInit_EmptyLists() {
-            // Arrange
-            when(usuarioRepo.getInit()).thenReturn(Arrays.asList());
-            when(cursoRepo.getAllCursos()).thenReturn(Arrays.asList());
-            when(usuarioRepo.count()).thenReturn(0L);
-            when(cursoRepo.count()).thenReturn(0L);
-            when(claseRepo.count()).thenReturn(0L);
-
-            // Act
-            InitApp result = initAppService.getInit();
-
-            // Assert
-            assertNotNull(result);
-            assertEquals(0, result.profesInit().size());
-            assertEquals(0, result.cursosInit().size());
-            assertEquals(0, result.estadistica().profesores());
-            assertEquals(0, result.estadistica().alumnos());
-            assertEquals(0, result.estadistica().cursos());
-            assertEquals(0, result.estadistica().clases());
-        }
     }
 
     // ==========================
@@ -205,52 +150,79 @@ class InitAppServiceTest {
     }
 
     // ==========================
+    // Tests getProfesores()
+    // ==========================
+    @Nested
+    class GetProfesoresTests {
+
+        /**
+         * Prueba la obtención de la lista de profesores cuando está vacía.
+         */
+        @Test
+        void getProfesores_EmptyList() {
+            // Arrange
+            when(usuarioRepo.getInit()).thenReturn(Arrays.asList());
+
+            // Act
+            List<Usuario> result = initAppService.getProfesores();
+
+            // Assert
+            assertNotNull(result);
+            assertEquals(0, result.size());
+            verify(usuarioRepo).getInit();
+        }
+
+        /**
+         * Prueba la obtención exitosa de la lista de profesores.
+         */
+        @Test
+        void getProfesores_SuccessfulRetrieval() {
+            // Arrange
+            List<Usuario> expectedProfesores = Arrays.asList(
+                    Usuario.builder()
+                            .idUsuario(1L)
+                            .nombreUsuario("Prof1")
+                            .fotoUsuario(Arrays.asList("foto1"))
+                            .presentacion("presentacion1")
+                            .rollUsuario(RoleEnum.PROF)
+                            .build(),
+                    Usuario.builder()
+                            .idUsuario(2L)
+                            .nombreUsuario("Prof2")
+                            .fotoUsuario(Arrays.asList("foto2"))
+                            .presentacion("presentacion2")
+                            .rollUsuario(RoleEnum.PROF)
+                            .build());
+            when(usuarioRepo.getInit()).thenReturn(expectedProfesores);
+
+            // Act
+            List<Usuario> result = initAppService.getProfesores();
+
+            // Assert
+            assertNotNull(result);
+            assertEquals(expectedProfesores, result);
+            verify(usuarioRepo).getInit();
+        }
+    }
+
+    // ==========================
     // Tests refreshSSR()
     // ==========================
     @Nested
     class RefreshSSRTests {
 
-        @BeforeEach
-        void setupData() {
-            // Creamos un profesor válido para evitar NPE en sus campos
-            Usuario profesor = new Usuario();
-            profesor.setIdUsuario(1L);
-            profesor.setNombreUsuario("Profesor Test");
-            profesor.setFotoUsuario(List.of("foto.jpg"));
-
-            // Creamos un curso y le ASIGNAMOS una lista de profesores (evita el error del
-            // stream)
-            Curso curso = new Curso();
-            curso.setIdCurso(1L);
-            curso.setNombreCurso("Curso Test");
-            curso.setProfesoresCurso(List.of(profesor)); // <--- ESTO ARREGLA EL ERROR
-
-            // Configuramos los mocks de los repositorios
-            lenient().when(usuarioRepo.getInit()).thenReturn(List.of(profesor));
-            lenient().when(cursoRepo.getAllCursos()).thenReturn(List.of(curso));
-            lenient().when(usuarioRepo.count()).thenReturn(1L);
-            lenient().when(cursoRepo.count()).thenReturn(1L);
-            /**
-             * Prueba la actualización exitosa del SSR con cobertura completa.
-             */
-            lenient().when(claseRepo.count()).thenReturn(1L);
-        }
-
+        /**
+         * Prueba que se lanza InternalComunicationException ante una excepción crítica.
+         */
         @Test
-        void refreshSSR_SuccessfulRefresh_FullCoverage() throws InternalComunicationException {
-            // GIVEN
-            when(responseSpec.bodyToMono(String.class))
-                    .thenReturn(Mono.just("Cache global actualizado con éxito"));
+        void refreshSSR_CriticalException_ThrowsInternalComunicationException()
+                throws SSLException, URISyntaxException {
+            // GIVEN - Rompemos la cadena del WebClient para que entre en el catch(Exception
+            // e)
+            when(webClientConfig.createSecureWebClient(anyString())).thenThrow(new RuntimeException("WebClient crash"));
 
-            // ACT
-            initAppService.refreshSSR();
-
-            // ASSERT
-            verify(webClient).post();
-            /**
-             * Prueba la respuesta de error para cubrir el flatMap en refreshSSR.
-             */
-            verify(responseSpec).bodyToMono(String.class);
+            // ACT & ASSERT
+            assertThrows(InternalComunicationException.class, () -> initAppService.refreshSSR());
         }
 
         @Test
@@ -293,18 +265,47 @@ class InitAppServiceTest {
             verify(responseSpec).bodyToMono(String.class);
         }
 
-        /**
-         * Prueba que se lanza InternalComunicationException ante una excepción crítica.
-         */
         @Test
-        void refreshSSR_CriticalException_ThrowsInternalComunicationException()
-                throws SSLException, URISyntaxException {
-            // GIVEN - Rompemos la cadena del WebClient para que entre en el catch(Exception
-            // e)
-            when(webClientConfig.createSecureWebClient(anyString())).thenThrow(new RuntimeException("WebClient crash"));
+        void refreshSSR_SuccessfulRefresh_FullCoverage() throws InternalComunicationException {
+            // GIVEN
+            when(responseSpec.bodyToMono(String.class))
+                    .thenReturn(Mono.just("Cache global actualizado con éxito"));
 
-            // ACT & ASSERT
-            assertThrows(InternalComunicationException.class, () -> initAppService.refreshSSR());
+            // ACT
+            initAppService.refreshSSR();
+
+            // ASSERT
+            verify(webClient).post();
+            /**
+             * Prueba la respuesta de error para cubrir el flatMap en refreshSSR.
+             */
+            verify(responseSpec).bodyToMono(String.class);
+        }
+
+        @BeforeEach
+        void setupData() {
+            // Creamos un profesor válido para evitar NPE en sus campos
+            Usuario profesor = new Usuario();
+            profesor.setIdUsuario(1L);
+            profesor.setNombreUsuario("Profesor Test");
+            profesor.setFotoUsuario(List.of("foto.jpg"));
+
+            // Creamos un curso y le ASIGNAMOS una lista de profesores (evita el error del
+            // stream)
+            Curso curso = new Curso();
+            curso.setIdCurso(1L);
+            curso.setNombreCurso("Curso Test");
+            curso.setProfesoresCurso(List.of(profesor)); // <--- ESTO ARREGLA EL ERROR
+
+            // Configuramos los mocks de los repositorios
+            lenient().when(usuarioRepo.getInit()).thenReturn(List.of(profesor));
+            lenient().when(cursoRepo.getAllCursos()).thenReturn(List.of(curso));
+            lenient().when(usuarioRepo.count()).thenReturn(1L);
+            lenient().when(cursoRepo.count()).thenReturn(1L);
+            /**
+             * Prueba la actualización exitosa del SSR con cobertura completa.
+             */
+            lenient().when(claseRepo.count()).thenReturn(1L);
         }
     }
 
@@ -331,6 +332,9 @@ class InitAppServiceTest {
     @Mock
     private WebClient.ResponseSpec responseSpec;
 
+    @Mock
+    private KafkaTemplate<String, Object> kafkaTemplate;
+
     private InitAppService initAppService;
     private final String frontDocker = "http://mocked-front-url";
 
@@ -352,7 +356,9 @@ class InitAppServiceTest {
                 claseRepo,
                 usuarioRepo,
                 jwtUtil,
-                webClientConfig);
+                webClientConfig,
+                false,
+                this.kafkaTemplate);
     }
 
     private Curso createCurso(Long id, String nombre, List<Usuario> profesores, String descCorta, String imagen) {
