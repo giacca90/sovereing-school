@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
@@ -276,6 +277,7 @@ public class CursoController {
 		try {
 			List<Usuario> profesores = this.cursoService.getProfesoresCurso(id);
 			List<String> nombresProfesores = profesores.stream()
+					.filter(Objects::nonNull)
 					.map(Usuario::getNombreUsuario)
 					.toList();
 

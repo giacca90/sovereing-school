@@ -43,20 +43,20 @@ import jakarta.transaction.Transactional;
 @Transactional
 public class CursoChatService {
 
-    private CursoChatRepository cursoChatRepo;
-    private InitChatService initChatService;
-    private CursoRepository cursoRepo;
-    private ClaseRepository claseRepo;
-    private UsuarioRepository usuarioRepo;
-    private MensajeChatRepository mensajeChatRepo;
-    private UsuarioChatRepository usuarioChatRepo;
-    private JwtUtil jwtUtil;
+    private static final String errorUsiario = "Error en obtener el usuario del chat";
+    private static final String errorProfe = "Error en obtener el profesor del curso";
+    private static final String errorCurso = "Error en obtener el curso del chat";
+    private final CursoChatRepository cursoChatRepo;
+    private final InitChatService initChatService;
+    private final CursoRepository cursoRepo;
+    private final ClaseRepository claseRepo;
+    private final UsuarioRepository usuarioRepo;
 
-    private String errorUsiario = "Error en obtener el usuario del chat";
-    private String errorProfe = "Error en obtener el profesor del curso";
-    private String errorCurso = "Error en obtener el curso del chat";
+    private final MensajeChatRepository mensajeChatRepo;
+    private final UsuarioChatRepository usuarioChatRepo;
+    private final JwtUtil jwtUtil;
 
-    private Logger logger = LoggerFactory.getLogger(CursoChatService.class);
+    private final Logger logger = LoggerFactory.getLogger(CursoChatService.class);
 
     /**
      * Constructor de CursoChatService
@@ -100,21 +100,7 @@ public class CursoChatService {
         try {
             CursoChat cursoChat = cursoChatRepo.findByIdCurso(curso.getIdCurso()).orElse(null);
             if (cursoChat == null) {
-                cursoChat = new CursoChat(null, curso.getIdCurso(), new ArrayList<>(), new ArrayList<>(), null);
-                cursoChat = cursoChatRepo.save(cursoChat);
-                // Añade el curso al chat de los profesores
-                List<Usuario> profesores = curso.getProfesoresCurso();
-                if (profesores != null) {
-                    for (Usuario profesor : profesores) {
-                        UsuarioChat profChat = usuarioChatRepo.findByIdUsuario(profesor.getIdUsuario())
-                                .orElseThrow(() -> {
-                                    logger.error(errorProfe);
-                                    throw new EntityNotFoundException(errorProfe);
-                                });
-                        profChat.getCursos().add(cursoChat.getId());
-                        usuarioChatRepo.save(profChat);
-                    }
-                }
+                cursoChat = this.creaNuevoCursoChat(curso);
             }
 
             List<Clase> clases = curso.getClasesCurso();
@@ -427,8 +413,8 @@ public class CursoChatService {
         // Crear y guardar el mensaje principal
         MensajeChat mensajeChat = new MensajeChat(
                 null,
-                mensajeChatDTO.idClase(),
                 mensajeChatDTO.idCurso(),
+                mensajeChatDTO.idClase(),
                 mensajeChatDTO.idUsuario(),
                 respId,
                 mensajeChatDTO.pregunta(),
@@ -647,5 +633,24 @@ public class CursoChatService {
         }
         // Actualizamos el usuarioChat
         usuarioChatRepo.save(usuarioChat);
+    }
+
+    private CursoChat creaNuevoCursoChat(Curso curso) {
+        CursoChat cursoChat = new CursoChat(null, curso.getIdCurso(), new ArrayList<>(), new ArrayList<>(), null);
+        cursoChat = cursoChatRepo.save(cursoChat);
+        // Añade el curso al chat de los profesores
+        List<Usuario> profesores = curso.getProfesoresCurso();
+        if (profesores != null) {
+            for (Usuario profesor : profesores) {
+                UsuarioChat profChat = usuarioChatRepo.findByIdUsuario(profesor.getIdUsuario())
+                        .orElseThrow(() -> {
+                            logger.error(errorProfe);
+                            throw new EntityNotFoundException(errorProfe);
+                        });
+                profChat.getCursos().add(cursoChat.getId());
+                usuarioChatRepo.save(profChat);
+            }
+        }
+        return cursoChat;
     }
 }

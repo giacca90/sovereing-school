@@ -3,6 +3,7 @@ package com.sovereingschool.back_chat.Services;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.bson.Document;
 import org.slf4j.Logger;
@@ -39,16 +40,16 @@ import reactor.util.retry.Retry;
 @Service
 @Transactional
 public class InitChatService {
-    private UsuarioChatRepository usuarioChatRepo;
-    private MensajeChatRepository mensajeChatRepo;
-    private UsuarioRepository usuarioRepo;
-    private CursoRepository cursoRepo;
-    private CursoChatRepository cursoChatRepo;
-    private ClaseRepository claseRepo;
-    private SimpMessagingTemplate simpMessagingTemplate;
-    private ReactiveMongoTemplate reactiveMongoTemplate;
+    private final UsuarioChatRepository usuarioChatRepo;
+    private final MensajeChatRepository mensajeChatRepo;
+    private final UsuarioRepository usuarioRepo;
+    private final CursoRepository cursoRepo;
+    private final CursoChatRepository cursoChatRepo;
+    private final ClaseRepository claseRepo;
+    private final SimpMessagingTemplate simpMessagingTemplate;
+    private final ReactiveMongoTemplate reactiveMongoTemplate;
 
-    private Logger logger = LoggerFactory.getLogger(InitChatService.class);
+    private final Logger logger = LoggerFactory.getLogger(InitChatService.class);
 
     /**
      * Constructor de InitChatService
@@ -74,33 +75,6 @@ public class InitChatService {
         this.cursoRepo = cursoRepo;
         this.simpMessagingTemplate = simpMessagingTemplate;
         this.reactiveMongoTemplate = reactiveMongoTemplate;
-    }
-
-    /**
-     * Función para inicializar el chat de un usuario
-     *
-     * @param idUsuario el id del usuario
-     * @return InitChatDTO con los los chats del usuario
-     * @throws IllegalArgumentException si el idUsuario es nulo
-     * @throws EntityNotFoundException  si el usuario no existe
-     */
-    public InitChatDTO initChat(Long idUsuario) {
-        // Validar que el ID no sea nulo
-        if (idUsuario == null) {
-            throw new IllegalArgumentException("El ID de usuario no puede ser nulo");
-        }
-        UsuarioChat usuarioChat = this.usuarioChatRepo.findByIdUsuario(idUsuario).orElseThrow(() -> {
-            logger.error("Error en obtener el usuario chat: no se encuentra el documento");
-            throw new EntityNotFoundException("Error en obtener el usuario chat: no se encuentra el documento");
-        });
-
-        // Obtiene los mensajes del usuario
-        List<MensajeChatDTO> mensajesDTO = this.getMessageUser(usuarioChat);
-
-        // Obtiene los cursos del usuario
-        List<CursoChatDTO> cursosChatDTO = this.getCursosUser(usuarioChat);
-
-        return new InitChatDTO(usuarioChat.getIdUsuario(), mensajesDTO, cursosChatDTO);
     }
 
     /**
@@ -160,6 +134,7 @@ public class InitChatService {
             String nombreCurso = curso.getNombreCurso();
             String imagenCurso = curso.getImagenCurso();
             String nombreClase = curso.getClasesCurso().stream()
+                    .filter(Objects::nonNull)
                     .filter(clase -> clase.getIdClase().equals(mensaje.getIdClase()))
                     .map(Clase::getNombreClase)
                     .findFirst()
@@ -186,55 +161,218 @@ public class InitChatService {
     }
 
     /**
-     * Función para observar los cambios en las colecciones de MongoDB
+     * Función para inicializar el chat de un usuario
+     *
+     * @param idUsuario el id del usuario
+     * @return InitChatDTO con los los chats del usuario
+     * @throws IllegalArgumentException si el idUsuario es nulo
+     * @throws EntityNotFoundException  si el usuario no existe
      */
-    @EventListener(ApplicationReadyEvent.class)
-    protected void observeMultipleCollections() {
-        ChangeStreamOptions options = ChangeStreamOptions.builder().build();
-
-        Flux<Document> userChatFlux = reactiveMongoTemplate
-                .changeStream("users_chat", options, Document.class)
-                .map(event -> {
-                    Document doc = event.getBody();
-                    if (doc == null) {
-                        logger.error("[users_chat] Documento nulo detectado");
-                        return new Document();
-                    }
-                    return doc;
-                })
-                .doOnError(err -> logger.error("[users_chat] Error en el flux: {}", err.getMessage()))
-                .retryWhen(Retry.backoff(10, Duration.ofSeconds(5))
-                        .onRetryExhaustedThrow((retryBackoffSpec, retrySignal) -> retrySignal.failure()));
-
-        userChatFlux.subscribe(doc -> {
-            try {
-                notifyUsersChat(doc);
-            } catch (Exception e) {
-                logger.error("[users_chat] Error al procesar documento: {}", e.getMessage());
-            }
+    public InitChatDTO initChat(Long idUsuario) {
+        // Validar que el ID no sea nulo
+        if (idUsuario == null) {
+            throw new IllegalArgumentException("El ID de usuario no puede ser nulo");
+        }
+        UsuarioChat usuarioChat = this.usuarioChatRepo.findByIdUsuario(idUsuario).orElseThrow(() -> {
+            logger.error("Error en obtener el usuario chat: no se encuentra el documento");
+            throw new EntityNotFoundException("Error en obtener el usuario chat: no se encuentra el documento");
         });
 
-        Flux<Document> coursesChatFlux = reactiveMongoTemplate
-                .changeStream("courses_chat", options, Document.class)
-                .map(event -> {
-                    Document doc = event.getBody();
-                    if (doc == null) {
-                        logger.error("[courses_chat] Documento nulo detectado");
-                        return new Document();
-                    }
-                    return doc;
-                })
-                .doOnError(err -> logger.error("[courses_chat] Error en el flux: {}", err.getMessage()))
-                .retryWhen(Retry.backoff(10, Duration.ofSeconds(5))
-                        .onRetryExhaustedThrow((retryBackoffSpec, retrySignal) -> retrySignal.failure()));
+        // Obtiene los mensajes del usuario
+        List<MensajeChatDTO> mensajesDTO = this.getMessageUser(usuarioChat);
 
-        coursesChatFlux.subscribe(doc -> {
-            try {
-                notifyCoursesChat(doc);
-            } catch (Exception e) {
-                logger.error("[courses_chat] Error al procesar documento: {}", e.getMessage());
+        // Obtiene los cursos del usuario
+        List<CursoChatDTO> cursosChatDTO = this.getCursosUser(usuarioChat);
+
+        return new InitChatDTO(usuarioChat.getIdUsuario(), mensajesDTO, cursosChatDTO);
+    }
+
+    /**
+     * Función para obtener las clases del chat de un usuario
+     * 
+     * @param clasesDocs Lista de Documentos de MongoDB
+     * @return Lista de ClaseChatDTO
+     */
+    protected List<ClaseChatDTO> fetchClasesChat(List<Document> clasesDocs) {
+        if (clasesDocs == null || clasesDocs.isEmpty())
+            return new ArrayList<>();
+
+        return clasesDocs.stream().map(doc -> {
+            Long idClase = doc.getLong("idClase");
+            Long idCurso = doc.getLong("idCurso");
+
+            // Obtener mensajes de la clase
+            List<MensajeChatDTO> mensajesClaseDTO = fetchMensajesFromIds(doc.getList("mensajes", String.class));
+
+            // Obtener nombre de la clase
+            String nombreClase = claseRepo.findNombreClaseById(idClase).orElseThrow(() -> {
+                logger.error("Error en obtener el nombre de la clase {} en notifyCourseChat", idClase);
+                throw new EntityNotFoundException("Error en obtener el nombre de la clase");
+            });
+
+            return new ClaseChatDTO(idClase, idCurso, nombreClase, mensajesClaseDTO);
+        }).toList();
+    }
+
+    /**
+     * Función para obtener los cursos del usuario
+     * 
+     * @param cursosMongoIds Lista de IDs de cursos
+     * @return Lista de CursoChatDTO
+     */
+    protected List<CursoChatDTO> fetchCursosUsuario(List<String> cursosMongoIds) {
+        if (cursosMongoIds == null || cursosMongoIds.isEmpty())
+            return new ArrayList<>();
+
+        // Traemos todos los documentos de CursoChat de una sola vez
+        List<CursoChat> cursosChat = cursoChatRepo.findAllById(cursosMongoIds);
+
+        return cursosChat.stream().map(cursoChat -> {
+            Long idCurso = cursoChat.getIdCurso();
+
+            // Reutilizamos la lógica de procesar clases que definimos antes
+            List<ClaseChatDTO> clasesDTO = mapClasesToDTO(cursoChat.getClases());
+
+            // Datos del curso principal
+            Curso curso = cursoRepo.findById(idCurso).orElseThrow(() -> {
+                logger.error("InitChatService: notifyUsersChat: Error en obtener el curso con ID {}", idCurso);
+                throw new EntityNotFoundException("Error en obtener el curso con ID " + idCurso);
+            });
+
+            return new CursoChatDTO(
+                    idCurso,
+                    clasesDTO,
+                    new ArrayList<>(), // Aquí podrías pasar mensajes específicos si el DTO lo requiere
+                    curso.getNombreCurso(),
+                    curso.getImagenCurso());
+        }).toList();
+    }
+
+    /**
+     * Función para obtener los mensajes de un listado de IDs
+     *
+     * @param ids Lista de IDs
+     * @return Lista de MensajeChatDTO
+     */
+    protected List<MensajeChatDTO> fetchMensajesFromIds(List<String> ids) {
+        if (ids == null || ids.isEmpty())
+            return new ArrayList<>();
+        List<MensajeChat> mensajes = mensajeChatRepo.findAllById(ids);
+        return (!mensajes.isEmpty()) ? getMensajesDTO(mensajes) : new ArrayList<>();
+    }
+
+    /**
+     * Función para generar un mensaje vacío
+     * 
+     * @param cursoChat CursoChat del curso
+     * @param curso     Curso del curso
+     * @return MensajeChatDTO con los datos del mensaje
+     */
+    protected MensajeChatDTO generateNoMessage(CursoChat cursoChat, Curso curso) {
+        return new MensajeChatDTO(
+                null, // idMensaje
+                cursoChat.getIdCurso(), // idCurso
+                null, // idClase
+                null, // idUsuario
+                curso.getNombreCurso(), // nombreCurso
+                null, // nombreClase
+                null, // nombreUsuario
+                curso.getImagenCurso(), // fotoCurso
+                null, // fotoUsuario
+                null, // respuesta
+                null, // pregunta
+                "No hay mensajes en este curso", // mensaje
+                null // fecha
+        );
+    }
+
+    /**
+     * Función para obtener los cursos del usuario
+     * 
+     * @param usuarioChat UsuarioChat del usuario
+     * @return Lista de CursoChatDTO
+     */
+    protected List<CursoChatDTO> getCursosUser(UsuarioChat usuarioChat) {
+        List<CursoChatDTO> cursosChatDTO = new ArrayList<>();
+        if (usuarioChat.getCursos() != null && !usuarioChat.getCursos().isEmpty()) {
+            List<CursoChat> cursosChat = this.cursoChatRepo.findAllById(usuarioChat.getCursos());
+            if (!cursosChat.isEmpty()) {
+                for (CursoChat cursoChat : cursosChat) {
+                    Curso curso = cursoRepo.findById(cursoChat.getIdCurso()).orElseThrow(() -> {
+                        logger.error("InitChatService: initChat: Error en obtener el curso con ID {}",
+                                cursoChat.getIdCurso());
+                        throw new EntityNotFoundException("Error en obtener el curso con ID " + cursoChat.getIdCurso());
+                    });
+
+                    List<MensajeChatDTO> mensajes;
+                    if (cursoChat.getUltimo() != null) {
+                        mensajes = this.mensajeChatRepo.findById(cursoChat.getUltimo())
+                                .map(ultimo -> this.getMensajesDTO(List.of(ultimo)))
+                                .orElseGet(() -> List.of(this.generateNoMessage(cursoChat, curso)));
+                    } else {
+                        mensajes = List.of(this.generateNoMessage(cursoChat, curso));
+                    }
+
+                    // Suponiendo que no tienes clases todavía
+                    List<ClaseChatDTO> clases = new ArrayList<>();
+
+                    // Crear record directamente
+                    CursoChatDTO cursoChatDTO = new CursoChatDTO(
+                            cursoChat.getIdCurso(),
+                            clases,
+                            mensajes,
+                            curso.getNombreCurso(),
+                            curso.getImagenCurso());
+
+                    cursosChatDTO.add(cursoChatDTO);
+                }
+
             }
-        });
+        }
+        return cursosChatDTO;
+    }
+
+    /**
+     * Función para obtener los mensajes del usuario
+     * 
+     * @param usuarioChat UsuarioChat del usuario
+     * @return Lista de MensajeChatDTO
+     */
+    protected List<MensajeChatDTO> getMessageUser(UsuarioChat usuarioChat) {
+        List<MensajeChatDTO> mensajesDTO = new ArrayList<>();
+        if (usuarioChat.getMensajes() != null && !usuarioChat.getMensajes().isEmpty()) {
+            List<MensajeChat> mensajes = this.mensajeChatRepo.findAllById(usuarioChat.getMensajes());
+            if (!mensajes.isEmpty()) {
+                mensajesDTO = getMensajesDTO(mensajes);
+            }
+        }
+        return mensajesDTO;
+    }
+
+    /**
+     * Función para convertir una lista de ClaseChat en una lista de ClaseChatDTO
+     * 
+     * @param clasesChat Lista de ClaseChat
+     * @return Lista de ClaseChatDTO
+     */
+    protected List<ClaseChatDTO> mapClasesToDTO(List<ClaseChat> clasesChat) {
+        if (clasesChat == null || clasesChat.isEmpty())
+            return new ArrayList<>();
+
+        return clasesChat.stream().map(claseChat -> {
+            List<MensajeChatDTO> mensajesClaseDTO = fetchMensajesFromIds(claseChat.getMensajes());
+
+            String nombreClase = claseRepo.findNombreClaseById(claseChat.getIdClase()).orElseThrow(() -> {
+                logger.error("Error en obtener el nombre de la clase {}", claseChat.getIdClase());
+                throw new EntityNotFoundException("Error en obtener el nombre de la clase");
+            });
+
+            return new ClaseChatDTO(
+                    claseChat.getIdClase(),
+                    claseChat.getIdCurso(),
+                    nombreClase,
+                    mensajesClaseDTO);
+        }).toList();
     }
 
     /**
@@ -291,191 +429,55 @@ public class InitChatService {
     }
 
     /**
-     * Función para obtener los mensajes del usuario
-     * 
-     * @param usuarioChat UsuarioChat del usuario
-     * @return Lista de MensajeChatDTO
+     * Función para observar los cambios en las colecciones de MongoDB
      */
-    protected List<MensajeChatDTO> getMessageUser(UsuarioChat usuarioChat) {
-        List<MensajeChatDTO> mensajesDTO = new ArrayList<>();
-        if (usuarioChat.getMensajes() != null && !usuarioChat.getMensajes().isEmpty()) {
-            List<MensajeChat> mensajes = this.mensajeChatRepo.findAllById(usuarioChat.getMensajes());
-            if (!mensajes.isEmpty()) {
-                mensajesDTO = getMensajesDTO(mensajes);
-            }
-        }
-        return mensajesDTO;
-    }
+    @EventListener(ApplicationReadyEvent.class)
+    protected void observeMultipleCollections() {
+        ChangeStreamOptions options = ChangeStreamOptions.builder().build();
 
-    /**
-     * Función para obtener los cursos del usuario
-     * 
-     * @param usuarioChat UsuarioChat del usuario
-     * @return Lista de CursoChatDTO
-     */
-    protected List<CursoChatDTO> getCursosUser(UsuarioChat usuarioChat) {
-        List<CursoChatDTO> cursosChatDTO = new ArrayList<>();
-        if (usuarioChat.getCursos() != null && !usuarioChat.getCursos().isEmpty()) {
-            List<CursoChat> cursosChat = this.cursoChatRepo.findAllById(usuarioChat.getCursos());
-            if (!cursosChat.isEmpty()) {
-                for (CursoChat cursoChat : cursosChat) {
-                    Curso curso = cursoRepo.findById(cursoChat.getIdCurso()).orElseThrow(() -> {
-                        logger.error("InitChatService: initChat: Error en obtener el curso con ID {}",
-                                cursoChat.getIdCurso());
-                        throw new EntityNotFoundException("Error en obtener el curso con ID " + cursoChat.getIdCurso());
-                    });
-
-                    List<MensajeChatDTO> mensajes;
-                    if (cursoChat.getUltimo() != null) {
-                        mensajes = this.mensajeChatRepo.findById(cursoChat.getUltimo())
-                                .map(ultimo -> this.getMensajesDTO(List.of(ultimo)))
-                                .orElseGet(() -> List.of(this.generateNoMessage(cursoChat, curso)));
-                    } else {
-                        mensajes = List.of(this.generateNoMessage(cursoChat, curso));
+        Flux<Document> userChatFlux = reactiveMongoTemplate
+                .changeStream("users_chat", options, Document.class)
+                .map(event -> {
+                    Document doc = event.getBody();
+                    if (doc == null) {
+                        logger.error("[users_chat] Documento nulo detectado");
+                        return new Document();
                     }
+                    return doc;
+                })
+                .doOnError(err -> logger.error("[users_chat] Error en el flux: {}", err.getMessage()))
+                .retryWhen(Retry.backoff(10, Duration.ofSeconds(5))
+                        .onRetryExhaustedThrow((retryBackoffSpec, retrySignal) -> retrySignal.failure()));
 
-                    // Suponiendo que no tienes clases todavía
-                    List<ClaseChatDTO> clases = new ArrayList<>();
-
-                    // Crear record directamente
-                    CursoChatDTO cursoChatDTO = new CursoChatDTO(
-                            cursoChat.getIdCurso(),
-                            clases,
-                            mensajes,
-                            curso.getNombreCurso(),
-                            curso.getImagenCurso());
-
-                    cursosChatDTO.add(cursoChatDTO);
-                }
-
+        userChatFlux.subscribe(doc -> {
+            try {
+                notifyUsersChat(doc);
+            } catch (Exception e) {
+                logger.error("[users_chat] Error al procesar documento: {}", e.getMessage());
             }
-        }
-        return cursosChatDTO;
-    }
+        });
 
-    /**
-     * Función para generar un mensaje vacío
-     * 
-     * @param cursoChat CursoChat del curso
-     * @param curso     Curso del curso
-     * @return MensajeChatDTO con los datos del mensaje
-     */
-    protected MensajeChatDTO generateNoMessage(CursoChat cursoChat, Curso curso) {
-        return new MensajeChatDTO(
-                null, // idMensaje
-                cursoChat.getIdCurso(), // idCurso
-                null, // idClase
-                null, // idUsuario
-                curso.getNombreCurso(), // nombreCurso
-                null, // nombreClase
-                null, // nombreUsuario
-                curso.getImagenCurso(), // fotoCurso
-                null, // fotoUsuario
-                null, // respuesta
-                null, // pregunta
-                "No hay mensajes en este curso", // mensaje
-                null // fecha
-        );
-    }
+        Flux<Document> coursesChatFlux = reactiveMongoTemplate
+                .changeStream("courses_chat", options, Document.class)
+                .map(event -> {
+                    Document doc = event.getBody();
+                    if (doc == null) {
+                        logger.error("[courses_chat] Documento nulo detectado");
+                        return new Document();
+                    }
+                    return doc;
+                })
+                .doOnError(err -> logger.error("[courses_chat] Error en el flux: {}", err.getMessage()))
+                .retryWhen(Retry.backoff(10, Duration.ofSeconds(5))
+                        .onRetryExhaustedThrow((retryBackoffSpec, retrySignal) -> retrySignal.failure()));
 
-    /**
-     * Función para obtener los cursos del usuario
-     * 
-     * @param cursosMongoIds Lista de IDs de cursos
-     * @return Lista de CursoChatDTO
-     */
-    protected List<CursoChatDTO> fetchCursosUsuario(List<String> cursosMongoIds) {
-        if (cursosMongoIds == null || cursosMongoIds.isEmpty())
-            return new ArrayList<>();
-
-        // Traemos todos los documentos de CursoChat de una sola vez
-        List<CursoChat> cursosChat = cursoChatRepo.findAllById(cursosMongoIds);
-
-        return cursosChat.stream().map(cursoChat -> {
-            Long idCurso = cursoChat.getIdCurso();
-
-            // Reutilizamos la lógica de procesar clases que definimos antes
-            List<ClaseChatDTO> clasesDTO = mapClasesToDTO(cursoChat.getClases());
-
-            // Datos del curso principal
-            Curso curso = cursoRepo.findById(idCurso).orElseThrow(() -> {
-                logger.error("InitChatService: notifyUsersChat: Error en obtener el curso con ID {}", idCurso);
-                throw new EntityNotFoundException("Error en obtener el curso con ID " + idCurso);
-            });
-
-            return new CursoChatDTO(
-                    idCurso,
-                    clasesDTO,
-                    new ArrayList<>(), // Aquí podrías pasar mensajes específicos si el DTO lo requiere
-                    curso.getNombreCurso(),
-                    curso.getImagenCurso());
-        }).toList();
-    }
-
-    /**
-     * Función para convertir una lista de ClaseChat en una lista de ClaseChatDTO
-     * 
-     * @param clasesChat Lista de ClaseChat
-     * @return Lista de ClaseChatDTO
-     */
-    protected List<ClaseChatDTO> mapClasesToDTO(List<ClaseChat> clasesChat) {
-        if (clasesChat == null || clasesChat.isEmpty())
-            return new ArrayList<>();
-
-        return clasesChat.stream().map(claseChat -> {
-            List<MensajeChatDTO> mensajesClaseDTO = fetchMensajesFromIds(claseChat.getMensajes());
-
-            String nombreClase = claseRepo.findNombreClaseById(claseChat.getIdClase()).orElseThrow(() -> {
-                logger.error("Error en obtener el nombre de la clase {}", claseChat.getIdClase());
-                throw new EntityNotFoundException("Error en obtener el nombre de la clase");
-            });
-
-            return new ClaseChatDTO(
-                    claseChat.getIdClase(),
-                    claseChat.getIdCurso(),
-                    nombreClase,
-                    mensajesClaseDTO);
-        }).toList();
-    }
-
-    /**
-     * Función para obtener los mensajes de un listado de IDs
-     *
-     * @param ids Lista de IDs
-     * @return Lista de MensajeChatDTO
-     */
-    protected List<MensajeChatDTO> fetchMensajesFromIds(List<String> ids) {
-        if (ids == null || ids.isEmpty())
-            return new ArrayList<>();
-        List<MensajeChat> mensajes = mensajeChatRepo.findAllById(ids);
-        return (!mensajes.isEmpty()) ? getMensajesDTO(mensajes) : new ArrayList<>();
-    }
-
-    /**
-     * Función para obtener las clases del chat de un usuario
-     * 
-     * @param clasesDocs Lista de Documentos de MongoDB
-     * @return Lista de ClaseChatDTO
-     */
-    protected List<ClaseChatDTO> fetchClasesChat(List<Document> clasesDocs) {
-        if (clasesDocs == null || clasesDocs.isEmpty())
-            return new ArrayList<>();
-
-        return clasesDocs.stream().map(doc -> {
-            Long idClase = doc.getLong("idClase");
-            Long idCurso = doc.getLong("idCurso");
-
-            // Obtener mensajes de la clase
-            List<MensajeChatDTO> mensajesClaseDTO = fetchMensajesFromIds(doc.getList("mensajes", String.class));
-
-            // Obtener nombre de la clase
-            String nombreClase = claseRepo.findNombreClaseById(idClase).orElseThrow(() -> {
-                logger.error("Error en obtener el nombre de la clase {} en notifyCourseChat", idClase);
-                throw new EntityNotFoundException("Error en obtener el nombre de la clase");
-            });
-
-            return new ClaseChatDTO(idClase, idCurso, nombreClase, mensajesClaseDTO);
-        }).toList();
+        coursesChatFlux.subscribe(doc -> {
+            try {
+                notifyCoursesChat(doc);
+            } catch (Exception e) {
+                logger.error("[courses_chat] Error al procesar documento: {}", e.getMessage());
+            }
+        });
     }
 
 }

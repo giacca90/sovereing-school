@@ -1,4 +1,5 @@
 import { AfterViewInit, Component, effect, ElementRef, input, OnDestroy, output, Renderer2, signal, viewChild } from '@angular/core';
+import type Player from 'video.js/dist/types/player';
 
 @Component({
 	selector: 'app-editor-obs',
@@ -18,7 +19,7 @@ export class EditorObsComponent implements AfterViewInit, OnDestroy {
 
 	m3u8Loaded: boolean = false;
 	isBrowser: boolean;
-	player: any;
+	player: Player | null = null;
 	rutaOBS: string = '';
 	tiempoGrabacion = signal<string>('00:00:00');
 
@@ -136,11 +137,14 @@ export class EditorObsComponent implements AfterViewInit, OnDestroy {
 	 * @param {HTMLVideoElement} videoEl - Elemento de video.
 	 */
 	private initMediaStream(videoEl: HTMLVideoElement): void {
-		this.player.on('loadeddata', () => {
+		const player = this.player;
+		if (!player) return;
+
+		player.on('loadeddata', () => {
 			this.m3u8Loaded = true;
 			this.obsEvent.emit({ type: 'status', message: 'Todo listo!!' });
 
-			const techEl = this.player.tech(true)?.el() as HTMLVideoElement & { captureStream(): MediaStream };
+			const techEl = player.tech(true)?.el() as HTMLVideoElement & { captureStream(): MediaStream };
 			if (techEl?.captureStream) {
 				const mediaStream = techEl.captureStream();
 				const audioLevel = this.audioLevelRef()?.nativeElement;
@@ -189,13 +193,10 @@ export class EditorObsComponent implements AfterViewInit, OnDestroy {
 
 	detenerEmision() {
 		this.obsEvent.emit({ type: 'stopOBS', message: '' });
-		if (typeof this.player?.src === 'function') {
-			this.player.src({ src: '' });
-		} else if (this.player) {
-			this.player.src = '';
-		}
-		if (this.player) {
-			this.player.srcObject = null;
+		this.player?.src({ src: '' });
+		const techElement = this.player?.tech(true)?.el() as (HTMLVideoElement & { srcObject: MediaStream | null }) | undefined;
+		if (techElement) {
+			techElement.srcObject = null;
 		}
 	}
 

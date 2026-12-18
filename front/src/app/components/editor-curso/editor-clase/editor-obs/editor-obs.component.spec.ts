@@ -1,6 +1,6 @@
 import { ElementRef, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import Player from 'video.js/dist/types/player';
+import type Player from 'video.js/dist/types/player';
 import { EditorObsComponent } from './editor-obs.component';
 
 describe('EditorObsComponent', () => {

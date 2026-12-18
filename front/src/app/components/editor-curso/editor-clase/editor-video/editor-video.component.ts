@@ -1,5 +1,5 @@
 import { AfterViewInit, Component, ElementRef, input, linkedSignal, output, viewChild } from '@angular/core';
-import Player from 'video.js/dist/types/player';
+import type Player from 'video.js/dist/types/player';
 import { Clase } from '../../../../models/Clase';
 
 @Component({

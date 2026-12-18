@@ -1,8 +1,9 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { AfterViewInit, Component, ElementRef, HostListener, Inject, OnDestroy, OnInit, PLATFORM_ID, Renderer2, signal, viewChild } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Params, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { take } from 'rxjs/operators';
+import videojs from 'video.js';
 import type Player from 'video.js/dist/types/player';
 import { Clase } from '../../models/Clase';
 import { ClaseChat } from '../../models/ClaseChat';
@@ -10,6 +11,26 @@ import { Curso } from '../../models/Curso';
 import { CursosService } from '../../services/cursos.service';
 import { StreamingService } from '../../services/streaming.service';
 import { ChatComponent } from '../chat/chat/chat.component';
+
+type VideoJsPlayer = ReturnType<typeof videojs>;
+
+interface QualityLevel {
+	height: number;
+	enabled: boolean;
+}
+
+interface QualityLevels extends Iterable<QualityLevel> {
+	on(event: 'addqualitylevel', callback: () => void): void;
+}
+
+interface BandwidthEstimator {
+	sample(bytes: number, durationMs: number): void;
+}
+
+interface VhsTech {
+	autoLevelEnabled: boolean;
+	bandwidthEstimator?: BandwidthEstimator;
+}
 
 @Component({
 	selector: 'app-reproduction',
@@ -57,6 +78,9 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 	) {
 		this.isBrowser = isPlatformBrowser(platformId);
 	}
+	ngAfterViewInit(): void {
+		throw new Error('Method not implemented.');
+	}
 
 	/**
 	 * Manejador de clics en el documento para cerrar menús contextuales.
@@ -100,14 +124,18 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 							},
 						});
 				} else {
+					console.log('loadData onInit');
 					this.loadData();
 				}
 			}),
 		);
 		this.subscription.add(
-			this.route.queryParams.subscribe((qparams) => {
+			this.route.queryParams.subscribe((qparams: Params) => {
 				this.momento = Number(qparams['momento']) || null;
-				this.loadData();
+				if (this.momento != null) {
+					console.log('loadData queryParams');
+					this.loadData();
+				}
 			}),
 		);
 	}
@@ -125,6 +153,8 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 					const result = clases.find((clase) => clase.idClase == this.idClase);
 					if (result) {
 						this.clase.set(result);
+						console.log('Get Video loadData');
+
 						this.getVideo();
 					}
 				}
@@ -134,15 +164,16 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 			});
 	}
 
-	ngAfterViewInit(): void {
+	/* 	ngAfterViewInit(): void {
 		if (this.isBrowser) {
+			console.log('Get Video ngAfterViewInit');
+
 			this.getVideo();
 		}
-	}
+	} */
 
 	private async getVideo() {
 		if (!this.isBrowser) return; // 🛡️ Protección SSR
-
 		try {
 			const video: HTMLVideoElement = this.videoElement()!.nativeElement;
 			if (!video) {
@@ -178,8 +209,9 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 			});
 
 			this.player.ready(() => {
-				const qualityLevels = (this.player as any).qualityLevels();
-				const vhs = (this.player?.tech() as any).vhs;
+				const qualityPlayer = this.player as VideoJsPlayer & { qualityLevels(): QualityLevels };
+				const qualityLevels = qualityPlayer.qualityLevels();
+				const vhs = (this.player?.tech() as unknown as { vhs: VhsTech }).vhs;
 
 				// ✅ Activar modo automático desde el inicio
 				for (let ql of qualityLevels) {
@@ -247,7 +279,7 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 					this.renderer.setStyle(menu, 'display', 'none');
 				});
 
-				const added = new Set();
+				const added = new Set<number>();
 				qualityLevels.on('addqualitylevel', () => {
 					let changes = false;
 					for (const ql of qualityLevels) {
@@ -283,7 +315,7 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 					this.renderer.appendChild(menu, autoItem);
 
 					Array.from(added)
-						.sort((a: any, b: any) => b - a)
+						.sort((a: number, b: number) => b - a)
 						.forEach((height) => {
 							const item = this.renderer.createElement('div');
 							this.renderer.setProperty(item, 'textContent', `${height}p`);
@@ -300,7 +332,7 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 								const originalTime = player?.currentTime();
 								const buffered = player?.buffered();
 								let seeked = false;
-								let jump = null;
+								let jump: number | null = null;
 
 								if (buffered?.length && originalTime) {
 									for (let i = 0; i < buffered.length; i++) {
@@ -309,10 +341,12 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 										if (originalTime >= start && originalTime <= end) {
 											const duration = player?.duration();
 											jump = end + 0.05;
-											if (duration && jump >= duration) {
+											if (duration && jump !== null && jump >= duration) {
 												jump = start > 0.05 ? start - 0.05 : 0;
 											}
-											player?.currentTime(jump);
+											if (jump !== null) {
+												player?.currentTime(jump);
+											}
 											seeked = true;
 											break;
 										}
@@ -381,35 +415,15 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 			});
 
 			// Registrar progreso de fragmentos
-			let lastSegmentReported = -1;
-			this.player.on('timeupdate', () => {
-				if (this.player) {
-					const currentTime = this.player.currentTime();
-					if (currentTime === undefined) return;
-
-					// Obtenemos el índice del segmento actual basado en la duración del fragmento (ej. 2s)
-					// Ajusta este valor según la configuración de tu HLS
-					const fragmentDuration = 2;
-					const segmentIndex = Math.floor(currentTime / fragmentDuration);
-
-					// Solo registrar si hemos cambiado de segmento
-					if (segmentIndex !== lastSegmentReported) {
-						lastSegmentReported = segmentIndex;
-						this.streamingService
-							.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
-							.pipe(take(1))
-							.subscribe({
-								error: (err) => console.error('Error al registrar progreso:', err),
-							});
-					}
-				}
-			});
+			this.registraProgreso();
 		} catch (error) {
 			console.error('Error loading video:', error);
 		}
 	}
 	ngOnDestroy(): void {
 		this.subscription.unsubscribe();
+		this.player?.dispose();
+		this.player = null;
 	}
 
 	navega(clase: Clase) {
@@ -489,5 +503,35 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 				this.renderer.appendChild(seekBar.el(), marcador);
 			}
 		}
+	}
+	registraProgreso() {
+		let lastSegmentReported = -1;
+		if (!this.player) return;
+		this.player.on('timeupdate', () => {
+			if (this.player) {
+				const currentTime = this.player.currentTime();
+				console.log('Tiempo: ' + currentTime);
+				if (currentTime === undefined) return;
+
+				// Obtenemos el índice del segmento actual basado en la duración del fragmento (ej. 2s)
+				// Ajusta este valor según la configuración de tu HLS
+				const fragmentDuration = 2;
+				const segmentIndex = Math.floor(currentTime / fragmentDuration);
+
+				// Solo registrar si hemos cambiado de segmento
+				if (segmentIndex !== lastSegmentReported) {
+					console.log('Nuevo: ' + segmentIndex + ' ' + typeof segmentIndex);
+					lastSegmentReported = segmentIndex;
+					this.streamingService
+						.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
+						.pipe(take(1))
+						.subscribe({
+							error: (err) => console.error('Error al registrar progreso:', err),
+						});
+				} else {
+					//console.log('Viejo: ' + segmentIndex + ' ' + typeof segmentIndex);
+				}
+			}
+		});
 	}
 }

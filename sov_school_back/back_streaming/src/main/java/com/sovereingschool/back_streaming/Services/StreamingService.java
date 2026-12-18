@@ -45,11 +45,11 @@ public class StreamingService {
     private final ClaseRepository claseRepo;
     private final UsuarioCursosRepository usuarioCursosRepository;
 
-    private Logger logger = LoggerFactory.getLogger(StreamingService.class);
+    private final Logger logger = LoggerFactory.getLogger(StreamingService.class);
 
-    private String uploadDir;
+    private final String uploadDir;
 
-    private Executor executor;
+    private final Executor executor;
 
     /**
      * Constructor de StreamingService
@@ -114,6 +114,33 @@ public class StreamingService {
 
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
         logger.info("Finalizado proceso paralelo para curso {}", curso.getIdCurso());
+    }
+
+    /**
+     * Función para obtener la URL de la previsualización
+     * 
+     * @param idPreview ID de la previsualización
+     * @return Path con la URL de la previsualización
+     * @throws InternalServerException
+     */
+    public Path getPreview(String idPreview) throws InternalServerException {
+        Path baseUploadDir = Paths.get(uploadDir);
+        Path previewDir = baseUploadDir.resolve("previews");
+        Path m3u8 = previewDir.resolve(idPreview + ".m3u8");
+        while (!Files.exists(m3u8)) {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InternalServerException("Error al esperar a que se genere el preview: " + e.getMessage());
+            }
+        }
+        return m3u8;
+    }
+
+    public void registrarProgreso(Long idUsuario, Long idCurso, Long idClase, int segmentIndex) {
+        // Delegar la actualización a la capa de repositorio
+        usuarioCursosRepository.updateProgress(idUsuario, idCurso, idClase, segmentIndex);
     }
 
     /**
@@ -209,30 +236,83 @@ public class StreamingService {
     }
 
     /**
-     * Función para obtener la URL de la previsualización
+     * Función para aplicar la aceleración de hardware
      * 
-     * @param idPreview ID de la previsualización
-     * @return Path con la URL de la previsualización
-     * @throws InternalServerException
+     * @param command List<String> con el comando FFmpeg
+     * @param accel   GPUDetector.VideoAcceleration con la aceleración de hardware
      */
-    public Path getPreview(String idPreview) throws InternalServerException {
-        Path baseUploadDir = Paths.get(uploadDir);
-        Path previewDir = baseUploadDir.resolve("previews");
-        Path m3u8 = previewDir.resolve(idPreview + ".m3u8");
-        while (!Files.exists(m3u8)) {
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new InternalServerException("Error al esperar a que se genere el preview: " + e.getMessage());
+    protected void applyHardwareAcceleration(List<String> command, GPUDetector.VideoAcceleration accel) {
+        switch (accel) {
+            case VAAPI -> command.addAll(List.of("-vaapi_device", "/dev/dri/renderD128"));
+            case NVIDIA -> command.addAll(List.of("-hwaccel", "cuda", "-hwaccel_output_format", "cuda"));
+            default -> {
+                // No hacemos nada
             }
         }
-        return m3u8;
     }
 
-    public void registrarProgreso(Long idUsuario, Long idCurso, Long idClase, int segmentIndex) {
-        // Delegar la actualización a la capa de repositorio
-        usuarioCursosRepository.updateProgress(idUsuario, idCurso, idClase, segmentIndex);
+    /**
+     * Función para construir el stream map
+     * 
+     * @param profiles   List<ResolutionProfile> con los perfiles de resolución
+     * @param tieneAudio Booleano con si hay audio
+     * @return String con el stream map
+     */
+    protected String buildStreamMap(List<ResolutionProfile> profiles, boolean tieneAudio) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < profiles.size(); i++) {
+            ResolutionProfile p = profiles.get(i);
+            if (i > 0)
+                sb.append(" ");
+
+            // Si no hay audio, NO incluimos la referencia 'a:' en el stream map
+            if (tieneAudio) {
+                sb.append(String.format("v:%d,a:%d,name:%dx%d@%d", i, i, p.getWidth(), p.getHeight(), p.getFps()));
+            } else {
+                sb.append(String.format("v:%d,name:%dx%d@%d", i, p.getWidth(), p.getHeight(), p.getFps()));
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Función para calcular los perfiles de resolución
+     * 
+     * @param totalPixels Integer con el número total de píxeles
+     * @param inputFps    Integer con el FPS del flujo
+     * @return List<ResolutionProfile> con los perfiles de resolución
+     */
+    protected List<ResolutionProfile> calculateResolutionPairs(int totalPixels, int inputFps) {
+        return Arrays.stream(ResolutionProfile.values())
+                .filter(r -> r.getWidth() * r.getHeight() <= totalPixels
+                        && (r.getFps() == 30 || r.getFps() <= inputFps))
+                .sorted((a, b) -> Integer.compare(b.getWidth() * b.getHeight(), a.getWidth() * a.getHeight()))
+                .distinct().toList();
+    }
+
+    /**
+     * Función para configurar la fuente de entrada
+     * 
+     * @param command  List<String> con el comando FFmpeg
+     * @param path     String con la ruta del flujo
+     * @param live     Booleano con el tipo de transmisión
+     * @param settings String[] con la configuración de la transmisión
+     */
+    protected void configureInputSource(List<String> command, String path, boolean live, String[] settings) {
+        if (live && !path.contains("pipe:")) {
+            command.add("-re");
+        }
+
+        if (path.contains("pipe:") && settings != null) {
+            command.addAll(List.of(
+                    "-analyzeduration", "10000000", "-probesize", "5000000",
+                    "-protocol_whitelist", "file,udp,rtp,stdin,fd",
+                    "-f", "sdp", "-i", "-",
+                    "-fflags", "+genpts", "-use_wallclock_as_timestamps", "1",
+                    "-fps_mode", "passthrough"));
+        } else {
+            command.addAll(List.of("-i", path));
+        }
     }
 
     /**
@@ -314,203 +394,6 @@ public class StreamingService {
         }
 
         return command;
-    }
-
-    /**
-     * Función para aplicar la aceleración de hardware
-     * 
-     * @param command List<String> con el comando FFmpeg
-     * @param accel   GPUDetector.VideoAcceleration con la aceleración de hardware
-     */
-    protected void applyHardwareAcceleration(List<String> command, GPUDetector.VideoAcceleration accel) {
-        switch (accel) {
-            case VAAPI -> command.addAll(List.of("-vaapi_device", "/dev/dri/renderD128"));
-            case NVIDIA -> command.addAll(List.of("-hwaccel", "cuda", "-hwaccel_output_format", "cuda"));
-            default -> {
-                // No hacemos nada
-            }
-        }
-    }
-
-    /**
-     * Función para configurar la fuente de entrada
-     * 
-     * @param command  List<String> con el comando FFmpeg
-     * @param path     String con la ruta del flujo
-     * @param live     Booleano con el tipo de transmisión
-     * @param settings String[] con la configuración de la transmisión
-     */
-    protected void configureInputSource(List<String> command, String path, boolean live, String[] settings) {
-        if (live && !path.contains("pipe:")) {
-            command.add("-re");
-        }
-
-        if (path.contains("pipe:") && settings != null) {
-            command.addAll(List.of(
-                    "-analyzeduration", "10000000", "-probesize", "5000000",
-                    "-protocol_whitelist", "file,udp,rtp,stdin,fd",
-                    "-f", "sdp", "-i", "-",
-                    "-fflags", "+genpts", "-use_wallclock_as_timestamps", "1",
-                    "-fps_mode", "passthrough"));
-        } else {
-            command.addAll(List.of("-i", path));
-        }
-    }
-
-    /**
-     * Función para resolver los filtros
-     * 
-     * @param accel    GPUDetector.VideoAcceleration con la aceleración de hardware
-     * @param profiles List<ResolutionProfile> con los perfiles de resolución
-     * @return List<String> con los filtros FFmpeg
-     * @throws IOException
-     * @throws InterruptedException
-     */
-    protected List<String> resolveFilters(GPUDetector.VideoAcceleration accel, List<ResolutionProfile> profiles) {
-        return switch (accel) {
-            case VAAPI -> createIntelGPUFilter(profiles);
-            case NVIDIA -> createNvidiaGPUFilter(profiles);
-            default -> createCPUFilter(profiles);
-        };
-    }
-
-    /**
-     * Función para construir el stream map
-     * 
-     * @param profiles   List<ResolutionProfile> con los perfiles de resolución
-     * @param tieneAudio Booleano con si hay audio
-     * @return String con el stream map
-     */
-    protected String buildStreamMap(List<ResolutionProfile> profiles, boolean tieneAudio) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < profiles.size(); i++) {
-            ResolutionProfile p = profiles.get(i);
-            if (i > 0)
-                sb.append(" ");
-
-            // Si no hay audio, NO incluimos la referencia 'a:' en el stream map
-            if (tieneAudio) {
-                sb.append(String.format("v:%d,a:%d,name:%dx%d@%d", i, i, p.getWidth(), p.getHeight(), p.getFps()));
-            } else {
-                sb.append(String.format("v:%d,name:%dx%d@%d", i, p.getWidth(), p.getHeight(), p.getFps()));
-            }
-        }
-        return sb.toString();
-    }
-
-    /**
-     * Función para enviar el SDP a FFmpeg
-     * 
-     * @param process   Process con el proceso FFmpeg
-     * @param sdpStream InputStream con el flujo de entrada
-     * @return Booleano con el resultado de la operación
-     * @throws IOException
-     */
-    protected boolean sendSDP(Process process, InputStream sdpStream) throws IOException {
-        try {
-            logger.info("➡️ Enviando SDP a FFmpeg...");
-            OutputStream os = process.getOutputStream();
-            byte[] buffer = new byte[8192];
-            int bytesRead;
-            while ((bytesRead = sdpStream.read(buffer)) != -1) {
-                os.write(buffer, 0, bytesRead);
-            }
-            os.flush();
-            os.close();
-            logger.info("✅ SDP enviado y stdin cerrado");
-            return true;
-        } catch (IOException e) {
-            logger.error("Error al enviar SDP a FFmpeg: {}", e.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Función para obtener la información de la resolución del video
-     * 
-     * @param inputFilePath String con la ruta del flujo
-     * @return String[] con la información de la resolución del video
-     * @throws IOException
-     * @throws InterruptedException
-     * @throws InternalServerException
-     */
-    protected String[] ffprobe(String inputFilePath)
-            throws InternalServerException {
-        String width = null;
-        String height = null;
-        String fps = null;
-        String audioCodec = null;
-
-        logger.info("Obteniendo la resolución del video con ffprobe");
-        ProcessBuilder processBuilder = new ProcessBuilder("ffprobe",
-                "-v", "error",
-                "-show_entries", "stream=width,height,avg_frame_rate,codec_type,codec_name",
-                "-of", "csv=p=0", inputFilePath);
-        processBuilder.redirectErrorStream(true);
-        Process process;
-        try {
-            process = processBuilder.start();
-        } catch (Exception e) {
-            logger.error("Error al ejecutar ffprobe: {}", e.getMessage());
-            throw new InternalServerException("Error al ejecutar ffprobe");
-        }
-
-        try {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    logger.info("FFProbe line: {}", line);
-                    String[] parts = line.split(",");
-                    if (parts.length >= 5 && "video".equals(parts[1])) {
-                        width = parts[2];
-                        height = parts[3];
-                        String[] frameRateParts = parts[4].split("/");
-                        if (frameRateParts.length == 2) {
-                            try {
-                                double num = Double.parseDouble(frameRateParts[0]);
-                                double den = Double.parseDouble(frameRateParts[1]);
-                                if (den != 0) {
-                                    fps = String.valueOf((int) Math.round(num / den));
-                                }
-                            } catch (NumberFormatException e) {
-                                logger.warn("Error parseando FPS: {}", parts[2]);
-                            }
-                        }
-                    } else if (parts.length >= 3 && "audio".equals(parts[1])) {
-                        audioCodec = parts[0];
-                    }
-                }
-            }
-
-            process.waitFor();
-            if (width == null || height == null || fps == null) {
-                throw new InternalServerException("No se pudo obtener la resolución del streaming");
-            }
-
-            logger.info("Resolución: {}x{}@{} | Audio: {}", width, height, fps,
-                    (audioCodec != null ? audioCodec : "NONE"));
-            return new String[] { width, height, fps, audioCodec };
-        } catch (IOException e) {
-            throw new InternalServerException("Error al leer la salida de ffprobe: " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new InternalServerException("FFprobe se interrumpió: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Función para calcular los perfiles de resolución
-     * 
-     * @param totalPixels Integer con el número total de píxeles
-     * @param inputFps    Integer con el FPS del flujo
-     * @return List<ResolutionProfile> con los perfiles de resolución
-     */
-    protected List<ResolutionProfile> calculateResolutionPairs(int totalPixels, int inputFps) {
-        return Arrays.stream(ResolutionProfile.values())
-                .filter(r -> r.getWidth() * r.getHeight() <= totalPixels
-                        && (r.getFps() == 30 || r.getFps() <= inputFps))
-                .sorted((a, b) -> Integer.compare(b.getWidth() * b.getHeight(), a.getWidth() * a.getHeight()))
-                .distinct().toList();
     }
 
     /**
@@ -631,6 +514,79 @@ public class StreamingService {
     }
 
     /**
+     * Función para obtener la información de la resolución del video
+     * 
+     * @param inputFilePath String con la ruta del flujo
+     * @return String[] con la información de la resolución del video
+     * @throws IOException
+     * @throws InterruptedException
+     * @throws InternalServerException
+     */
+    protected String[] ffprobe(String inputFilePath)
+            throws InternalServerException {
+        String width = null;
+        String height = null;
+        String fps = null;
+        String audioCodec = null;
+
+        logger.info("Obteniendo la resolución del video con ffprobe");
+        ProcessBuilder processBuilder = new ProcessBuilder("ffprobe",
+                "-v", "error",
+                "-show_entries", "stream=width,height,avg_frame_rate,codec_type,codec_name",
+                "-of", "csv=p=0", inputFilePath);
+        processBuilder.redirectErrorStream(true);
+        Process process;
+        try {
+            process = processBuilder.start();
+        } catch (Exception e) {
+            logger.error("Error al ejecutar ffprobe: {}", e.getMessage());
+            throw new InternalServerException("Error al ejecutar ffprobe");
+        }
+
+        try {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    logger.info("FFProbe line: {}", line);
+                    String[] parts = line.split(",");
+                    if (parts.length >= 5 && "video".equals(parts[1])) {
+                        width = parts[2];
+                        height = parts[3];
+                        String[] frameRateParts = parts[4].split("/");
+                        if (frameRateParts.length == 2) {
+                            try {
+                                double num = Double.parseDouble(frameRateParts[0]);
+                                double den = Double.parseDouble(frameRateParts[1]);
+                                if (den != 0) {
+                                    fps = String.valueOf((int) Math.round(num / den));
+                                }
+                            } catch (NumberFormatException e) {
+                                logger.warn("Error parseando FPS: {}", parts[2]);
+                            }
+                        }
+                    } else if (parts.length >= 3 && "audio".equals(parts[1])) {
+                        audioCodec = parts[0];
+                    }
+                }
+            }
+
+            process.waitFor();
+            if (width == null || height == null || fps == null) {
+                throw new InternalServerException("No se pudo obtener la resolución del streaming");
+            }
+
+            logger.info("Resolución: {}x{}@{} | Audio: {}", width, height, fps,
+                    (audioCodec != null ? audioCodec : "NONE"));
+            return new String[] { width, height, fps, audioCodec };
+        } catch (IOException e) {
+            throw new InternalServerException("Error al leer la salida de ffprobe: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InternalServerException("FFprobe se interrumpió: " + e.getMessage());
+        }
+    }
+
+    /**
      * Función para procesar una clase
      * 
      * @param curso         Curso con los videos
@@ -692,6 +648,50 @@ public class StreamingService {
                 logger.error("Error al convertir la clase {}: {}", clase.getIdClase(), e.getMessage());
                 throw new InternalServerException("Error al convertir la clase " + clase.getIdClase());
             }
+        }
+    }
+
+    /**
+     * Función para resolver los filtros
+     * 
+     * @param accel    GPUDetector.VideoAcceleration con la aceleración de hardware
+     * @param profiles List<ResolutionProfile> con los perfiles de resolución
+     * @return List<String> con los filtros FFmpeg
+     * @throws IOException
+     * @throws InterruptedException
+     */
+    protected List<String> resolveFilters(GPUDetector.VideoAcceleration accel, List<ResolutionProfile> profiles) {
+        return switch (accel) {
+            case VAAPI -> createIntelGPUFilter(profiles);
+            case NVIDIA -> createNvidiaGPUFilter(profiles);
+            default -> createCPUFilter(profiles);
+        };
+    }
+
+    /**
+     * Función para enviar el SDP a FFmpeg
+     * 
+     * @param process   Process con el proceso FFmpeg
+     * @param sdpStream InputStream con el flujo de entrada
+     * @return Booleano con el resultado de la operación
+     * @throws IOException
+     */
+    protected boolean sendSDP(Process process, InputStream sdpStream) throws IOException {
+        try {
+            logger.info("➡️ Enviando SDP a FFmpeg...");
+            OutputStream os = process.getOutputStream();
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = sdpStream.read(buffer)) != -1) {
+                os.write(buffer, 0, bytesRead);
+            }
+            os.flush();
+            os.close();
+            logger.info("✅ SDP enviado y stdin cerrado");
+            return true;
+        } catch (IOException e) {
+            logger.error("Error al enviar SDP a FFmpeg: {}", e.getMessage());
+            return false;
         }
     }
 }

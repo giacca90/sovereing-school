@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -35,6 +36,8 @@ import com.sovereingschool.back_common.Exceptions.InternalServerException;
 @Component
 public class JwtUtil {
 
+    private static final String SERVER = "server";
+
     public static String convertirObjetoABase64(Object objeto) throws IOException {
         ByteArrayOutputStream byteStream = new ByteArrayOutputStream();
         ObjectOutputStream objStream = new ObjectOutputStream(byteStream);
@@ -51,57 +54,45 @@ public class JwtUtil {
     @Value("${security.jwt.user.generator}")
     private String userGenerator;
 
-    public Date getExpiredForServer() {
-        return new Date(System.currentTimeMillis() + 60 * 60 * 1000);
-    }
-
-    public Date getExpiredForAccessToken() {
-        return new Date(System.currentTimeMillis() + 15 * 60 * 1000);
-    }
-
-    public Date getExpiredForRefreshToken() {
-        return new Date(System.currentTimeMillis() + 15 * 24 * 60 * 60 * 1000);
-    }
-
-    public Date getExpiredForInitToken() {
-        return new Date(System.currentTimeMillis() + 24 * 60 * 60 * 1000);
+    public Authentication createAuthenticationFromServerToken() {
+        return new UsernamePasswordAuthenticationToken(
+                SERVER,
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
     }
 
     /**
-     * Función para crear un token JWT
+     * Crea una Authentication a partir del token
      * 
-     * @param authentication Objecto Authentication del usuario
-     * @param tokenType      String del tipo de token. Puede ser "server" o "access"
-     * @param idUsuario      Long del id del usuario
-     * @return String con el token JWT
+     * @param token String con el token JWT
+     * @return Objecto Authentication del token
      */
-    public String generateToken(Authentication authentication, String tokenType, Long idUsuario) {
+    public Authentication createAuthenticationFromToken(String token) throws AuthenticationException {
+        DecodedJWT decodedJWT = decodeToken(token);
 
+        String subject = decodedJWT.getSubject();
+        String rolesString = decodedJWT.getClaim("rol").asString();
+
+        List<SimpleGrantedAuthority> authorities = Arrays.stream(rolesString.split(","))
+                .map(SimpleGrantedAuthority::new)
+                .toList();
+
+        // 🚫👈 Prevención de recursión infinita para tokens internos del servidor
+        if (SERVER.equals(subject)) {
+            return new UsernamePasswordAuthenticationToken(SERVER, null, authorities);
+        }
+
+        Long idUsuario = decodedJWT.getClaim("idUsuario").asLong();
+
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(subject, token, authorities);
+
+        auth.setDetails(idUsuario);
+        return auth;
+    }
+
+    public DecodedJWT decodeRawToken(String token) {
         Algorithm algorithm = Algorithm.HMAC256(this.privateKay);
-
-        String username = tokenType.equals("server") ? "server" : authentication.getName();
-        String roles = tokenType.equals("server") ? "ROLE_ADMIN"
-                : authentication.getAuthorities()
-                        .stream()
-                        .map(GrantedAuthority::getAuthority)
-                        .collect(Collectors.joining(","));
-
-        Date expiration = switch (tokenType) {
-            case "access" -> getExpiredForAccessToken();
-            case "server" -> getExpiredForServer();
-            default -> getExpiredForRefreshToken();
-        };
-
-        return JWT.create()
-                .withIssuer(this.userGenerator)
-                .withSubject(username)
-                .withClaim("rol", roles)
-                .withClaim("idUsuario", idUsuario)
-                .withIssuedAt(new Date())
-                .withExpiresAt(expiration)
-                .withJWTId(UUID.randomUUID().toString())
-                .withNotBefore(new Date(System.currentTimeMillis()))
-                .sign(algorithm);
+        return JWT.require(algorithm).withIssuer(this.userGenerator).build().verify(token);
     }
 
     /**
@@ -142,20 +133,79 @@ public class JwtUtil {
     }
 
     /**
-     * Obtiene el nombre de usuario del token
+     * Función para crear un token JWT
+     * 
+     * @param authentication Objecto Authentication del usuario
+     * @param tokenType      String del tipo de token. Puede ser "server" o "access"
+     * @param idUsuario      Long del id del usuario
+     * @return String con el token JWT
+     */
+    public String generateToken(Authentication authentication, String tokenType, Long idUsuario) {
+
+        Algorithm algorithm = Algorithm.HMAC256(this.privateKay);
+
+        String username = tokenType.equals(SERVER) ? SERVER : authentication.getName();
+        String roles = tokenType.equals(SERVER) ? "ROLE_ADMIN"
+                : authentication.getAuthorities()
+                        .stream()
+                        .filter(Objects::nonNull)
+                        .map(GrantedAuthority::getAuthority)
+                        .collect(Collectors.joining(","));
+
+        Date expiration = switch (tokenType) {
+            case "access" -> getExpiredForAccessToken();
+            case SERVER -> getExpiredForServer();
+            default -> getExpiredForRefreshToken();
+        };
+
+        return JWT.create()
+                .withIssuer(this.userGenerator)
+                .withSubject(username)
+                .withClaim("rol", roles)
+                .withClaim("idUsuario", idUsuario)
+                .withIssuedAt(new Date())
+                .withExpiresAt(expiration)
+                .withJWTId(UUID.randomUUID().toString())
+                .withNotBefore(new Date(System.currentTimeMillis()))
+                .sign(algorithm);
+    }
+
+    /**
+     * Obtiene todos los claims del token
      * 
      * @param token String con el token JWT
-     * @return String con el nombre de usuario
+     * @return Map<String, Claim> con todos los claims del token
      */
-
-    public String getUsername(String token) throws AuthenticationException {
+    public Map<String, Claim> getAllClaims(String token) throws AuthenticationException {
         DecodedJWT decodedJWT = decodeToken(token);
-        String username = decodedJWT.getSubject();
+        return decodedJWT.getClaims();
+    }
 
-        if (username == null || username.isEmpty()) {
-            throw new BadCredentialsException("El token no contiene un nombre de usuario válido");
-        }
-        return username;
+    public Date getExpiredForAccessToken() {
+        return new Date(System.currentTimeMillis() + 15 * 60 * 1000);
+    }
+
+    public Date getExpiredForInitToken() {
+        return new Date(System.currentTimeMillis() + 24 * 60 * 60 * 1000);
+    }
+
+    public Date getExpiredForRefreshToken() {
+        return new Date(System.currentTimeMillis() + 15 * 24 * 60 * 60 * 1000);
+    }
+
+    public Date getExpiredForServer() {
+        return new Date(System.currentTimeMillis() + 60 * 60 * 1000);
+    }
+
+    /**
+     * Obtiene el ID de usuario del token
+     * 
+     * @param token String con el token JWT
+     * @return Long con el ID de usuario
+     */
+    public Long getIdUsuario(String token) throws AuthenticationException {
+        DecodedJWT decodedJWT = decodeToken(token);
+        return decodedJWT.getClaim("idUsuario").asLong();
     }
 
     /**
@@ -172,17 +222,6 @@ public class JwtUtil {
             throw new BadCredentialsException("El token no contiene roles válidos");
         }
         return roles;
-    }
-
-    /**
-     * Obtiene el ID de usuario del token
-     * 
-     * @param token String con el token JWT
-     * @return Long con el ID de usuario
-     */
-    public Long getIdUsuario(String token) throws AuthenticationException {
-        DecodedJWT decodedJWT = decodeToken(token);
-        return decodedJWT.getClaim("idUsuario").asLong();
     }
 
     /**
@@ -203,43 +242,20 @@ public class JwtUtil {
     }
 
     /**
-     * Obtiene todos los claims del token
+     * Obtiene el nombre de usuario del token
      * 
      * @param token String con el token JWT
-     * @return Map<String, Claim> con todos los claims del token
+     * @return String con el nombre de usuario
      */
-    public Map<String, Claim> getAllClaims(String token) throws AuthenticationException {
+
+    public String getUsername(String token) throws AuthenticationException {
         DecodedJWT decodedJWT = decodeToken(token);
-        return decodedJWT.getClaims();
-    }
+        String username = decodedJWT.getSubject();
 
-    /**
-     * Crea una Authentication a partir del token
-     * 
-     * @param token String con el token JWT
-     * @return Objecto Authentication del token
-     */
-    public Authentication createAuthenticationFromToken(String token) throws AuthenticationException {
-        DecodedJWT decodedJWT = decodeToken(token);
-
-        String subject = decodedJWT.getSubject();
-        String rolesString = decodedJWT.getClaim("rol").asString();
-
-        List<SimpleGrantedAuthority> authorities = Arrays.stream(rolesString.split(","))
-                .map(SimpleGrantedAuthority::new)
-                .toList();
-
-        // 🚫👈 Prevención de recursión infinita para tokens internos del servidor
-        if ("server".equals(subject)) {
-            return new UsernamePasswordAuthenticationToken("server", null, authorities);
+        if (username == null || username.isEmpty()) {
+            throw new BadCredentialsException("El token no contiene un nombre de usuario válido");
         }
-
-        Long idUsuario = decodedJWT.getClaim("idUsuario").asLong();
-
-        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(subject, token, authorities);
-
-        auth.setDetails(idUsuario);
-        return auth;
+        return username;
     }
 
     /**
@@ -252,18 +268,6 @@ public class JwtUtil {
     public boolean isTokenValid(String token) throws AuthenticationException {
         decodeToken(token);
         return true;
-    }
-
-    public DecodedJWT decodeRawToken(String token) {
-        Algorithm algorithm = Algorithm.HMAC256(this.privateKay);
-        return JWT.require(algorithm).withIssuer(this.userGenerator).build().verify(token);
-    }
-
-    public Authentication createAuthenticationFromServerToken() {
-        return new UsernamePasswordAuthenticationToken(
-                "server",
-                null,
-                List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
     }
 
     /**

@@ -250,7 +250,6 @@ public class StreamingController {
                         .body("No se encuentra la carpeta del curso: " + direccionCarpeta);
             }
 
-            // CORRECCIÓN: Asegurarnos de obtener la ruta del directorio padre
             Path pathClase = Paths.get(direccionCarpeta);
             Path carpetaPath = pathClase.getParent();
 

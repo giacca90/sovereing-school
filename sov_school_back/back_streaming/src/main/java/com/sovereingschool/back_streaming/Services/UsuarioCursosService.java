@@ -83,9 +83,13 @@ public class UsuarioCursosService implements IUsuarioCursosService {
     public void actualizarCursoStream(Curso curso) throws InternalServerException {
         List<UsuarioCursos> usuarios = this.usuarioCursosRepository.findAllByIdCurso(curso.getIdCurso());
 
+        // 3. Convertir los videos del curso
+        procesarVideosAsync(curso);
+
+        Curso cursoActualizado = this.cursoRepository.findById(curso.getIdCurso()).get();
         if (usuarios != null && !usuarios.isEmpty()) {
             // 1. Procesar cada usuario
-            usuarios.forEach(usuario -> actualizarStatusUsuario(usuario, curso));
+            usuarios.forEach(usuario -> actualizarStatusUsuario(usuario, cursoActualizado));
 
             // 2. Guardar todos los usuarios de una vez (Batch Save)
             // SonarQube S2118: Es mucho más eficiente guardar la lista completa fuera del
@@ -93,8 +97,6 @@ public class UsuarioCursosService implements IUsuarioCursosService {
             this.usuarioCursosRepository.saveAll(usuarios);
         }
 
-        // 3. Convertir los videos del curso
-        procesarVideosAsync(curso);
     }
 
     /**
@@ -418,6 +420,7 @@ public class UsuarioCursosService implements IUsuarioCursosService {
         }).toList();
     }
 
+    @SuppressWarnings("null")
     protected Long findNextOrFirstClase(StatusCurso statusCurso) {
         List<StatusClase> clases = statusCurso.getClases();
         if (clases == null || clases.isEmpty()) {

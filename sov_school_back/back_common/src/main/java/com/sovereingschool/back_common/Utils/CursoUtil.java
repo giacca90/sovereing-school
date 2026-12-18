@@ -2,6 +2,7 @@ package com.sovereingschool.back_common.Utils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -21,10 +22,10 @@ import com.sovereingschool.back_common.Repositories.UsuarioRepository;
 @Component
 public class CursoUtil {
 
-	private UsuarioRepository usuarioRepo;
-	private PlanRepository planRepo;
+	private final UsuarioRepository usuarioRepo;
+	private final PlanRepository planRepo;
 
-	private Logger logger = LoggerFactory.getLogger(CursoUtil.class);
+	private final Logger logger = LoggerFactory.getLogger(CursoUtil.class);
 
 	public CursoUtil(UsuarioRepository usuarioRepo, PlanRepository planRepo) {
 		this.usuarioRepo = usuarioRepo;
@@ -104,7 +105,9 @@ public class CursoUtil {
 				curso.getIdCurso(),
 				curso.getNombreCurso(),
 				curso.getProfesoresCurso() != null
-						? curso.getProfesoresCurso().stream().map(Usuario::getIdUsuario)
+						? curso.getProfesoresCurso().stream()
+								.filter(Objects::nonNull)
+								.map(Usuario::getIdUsuario)
 								.toList()
 						: List.of(),
 				curso.getFechaPublicacionCurso(),
@@ -112,7 +115,9 @@ public class CursoUtil {
 						? curso.getClasesCurso().stream().map(this::claseToClaseDTO).toList()
 						: List.of(),
 				curso.getPlanesCurso() != null
-						? curso.getPlanesCurso().stream().map(Plan::getIdPlan).toList()
+						? curso.getPlanesCurso().stream()
+								.filter(Objects::nonNull)
+								.map(Plan::getIdPlan).toList()
 						: List.of(),
 				curso.getDescripcionCorta(),
 				curso.getDescripcionLarga(),
