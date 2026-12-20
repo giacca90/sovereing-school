@@ -1,5 +1,5 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, HostListener, Inject, OnDestroy, OnInit, PLATFORM_ID, Renderer2, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, Inject, OnDestroy, OnInit, PLATFORM_ID, Renderer2, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { take } from 'rxjs/operators';
@@ -38,10 +38,14 @@ interface VhsTech {
 	templateUrl: './reproduction.component.html',
 	styleUrl: './reproduction.component.css',
 })
-export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
+export class ReproductionComponent implements OnInit, OnDestroy {
 	public idCurso: number = 0;
 	public idClase: number = 0;
 	public momento: number | null = null;
+	private segmentReported: Set<number> = new Set<number>();
+	private readonly onPlay = () => this.esperarChatComponent();
+	private readonly onTimeUpdate = () => this.registraProgreso(this.segmentReported);
+
 	private readonly isBrowser: boolean;
 	private readonly subscription: Subscription = new Subscription();
 	loading = signal<boolean>(true);
@@ -77,9 +81,6 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 		private readonly renderer: Renderer2,
 	) {
 		this.isBrowser = isPlatformBrowser(platformId);
-	}
-	ngAfterViewInit(): void {
-		throw new Error('Method not implemented.');
 	}
 
 	/**
@@ -143,7 +144,7 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 	/**
 	 * Carga los datos de la clase y el curso.
 	 */
-	loadData() {
+	private loadData() {
 		return this.cursoService
 			.getCurso(this.idCurso)
 			.then((result) => {
@@ -164,16 +165,9 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 			});
 	}
 
-	/* 	ngAfterViewInit(): void {
-		if (this.isBrowser) {
-			console.log('Get Video ngAfterViewInit');
-
-			this.getVideo();
-		}
-	} */
-
 	private async getVideo() {
 		if (!this.isBrowser) return; // 🛡️ Protección SSR
+		this.limpiaVideoJs();
 		try {
 			const video: HTMLVideoElement = this.videoElement()!.nativeElement;
 			if (!video) {
@@ -208,218 +202,222 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 				withCredentials: true,
 			});
 
-			this.player.ready(() => {
-				const qualityPlayer = this.player as VideoJsPlayer & { qualityLevels(): QualityLevels };
-				const qualityLevels = qualityPlayer.qualityLevels();
-				const vhs = (this.player?.tech() as unknown as { vhs: VhsTech }).vhs;
+			this.player.ready(() => this.configuraPlayer());
 
-				// ✅ Activar modo automático desde el inicio
-				for (let ql of qualityLevels) {
+			this.player.on('play', this.onPlay);
+			// Registrar progreso de fragmentos
+			this.player.on('timeupdate', this.onTimeUpdate);
+		} catch (error) {
+			console.error('Error loading video:', error);
+		}
+	}
+
+	limpiaVideoJs() {
+		this.segmentReported = new Set<number>();
+		this.player?.off('play', this.onPlay);
+		this.player?.off('timeupdate', this.onTimeUpdate);
+	}
+
+	private configuraPlayer(): void {
+		const qualityPlayer = this.player as VideoJsPlayer & { qualityLevels(): QualityLevels };
+		const qualityLevels = qualityPlayer.qualityLevels();
+		const vhs = (this.player?.tech() as unknown as { vhs: VhsTech }).vhs;
+
+		// ✅ Activar modo automático desde el inicio
+		for (let ql of qualityLevels) {
+			ql.enabled = true;
+		}
+		vhs.autoLevelEnabled = true;
+
+		const controlBar = this.player?.getChild('ControlBar');
+		const progressControl = controlBar?.getChild('ProgressControl');
+		const seekBar = progressControl?.getChild('SeekBar');
+
+		if (controlBar?.el().querySelector('#vjs-quality-selector')) return;
+
+		const wrapper = this.renderer.createElement('div');
+		this.renderer.setProperty(wrapper, 'id', 'vjs-quality-selector');
+		this.renderer.setStyle(wrapper, 'position', 'relative');
+		this.renderer.setStyle(wrapper, 'marginLeft', '10px');
+
+		const button = this.renderer.createElement('button');
+		this.renderer.setProperty(button, 'textContent', 'Auto ▾');
+		this.renderer.setStyle(button, 'padding', '4px');
+		this.renderer.setStyle(button, 'margin', '4px');
+		this.renderer.setStyle(button, 'background', '#222');
+		this.renderer.setStyle(button, 'color', 'white');
+		this.renderer.setStyle(button, 'border', '1px solid #444');
+		this.renderer.setStyle(button, 'borderRadius', '4px');
+		this.renderer.setStyle(button, 'cursor', 'pointer');
+		this.renderer.setStyle(button, 'fontSize', '12px');
+
+		const menu = this.renderer.createElement('div');
+		this.renderer.setStyle(menu, 'position', 'absolute');
+		this.renderer.setStyle(menu, 'bottom', '120%');
+		this.renderer.setStyle(menu, 'left', '0');
+		this.renderer.setStyle(menu, 'background', '#222');
+		this.renderer.setStyle(menu, 'border', '1px solid #444');
+		this.renderer.setStyle(menu, 'borderRadius', '4px');
+		this.renderer.setStyle(menu, 'padding', '4px 0');
+		this.renderer.setStyle(menu, 'display', 'none');
+		this.renderer.setStyle(menu, 'zIndex', '1000');
+		this.renderer.setStyle(menu, 'minWidth', '80px');
+
+		let currentSelection = 'auto';
+
+		const updateMenuHighlight = () => {
+			const items: NodeListOf<HTMLElement> = menu.querySelectorAll('[data-quality]');
+			items.forEach((item) => {
+				const isActive = item.dataset['quality'] === String(currentSelection);
+
+				this.renderer.setStyle(item, 'padding', '6px 12px');
+				this.renderer.setStyle(item, 'cursor', 'pointer');
+				this.renderer.setStyle(item, 'background', isActive ? '#555' : 'transparent');
+				this.renderer.setStyle(item, 'fontWeight', isActive ? 'bold' : 'normal');
+				this.renderer.setStyle(item, 'color', 'white');
+			});
+			this.renderer.setProperty(button, 'textContent', `${currentSelection === 'auto' ? 'Auto' : currentSelection + 'p'} ▾`);
+		};
+
+		this.renderer.listen(button, 'click', (e: MouseEvent) => {
+			e.stopPropagation();
+			const isHidden = menu.style.display === 'none';
+			this.renderer.setStyle(menu, 'display', isHidden ? 'block' : 'none');
+		});
+
+		this.renderer.listen(this.document, 'click', () => {
+			this.renderer.setStyle(menu, 'display', 'none');
+		});
+
+		const added = new Set<number>();
+		qualityLevels.on('addqualitylevel', () => {
+			let changes = false;
+			for (const ql of qualityLevels) {
+				if (!added.has(ql.height)) {
+					added.add(ql.height);
+					changes = true;
+				}
+			}
+			if (!changes) return;
+
+			this.renderer.setProperty(menu, 'innerHTML', '');
+
+			// Auto
+			const autoItem = this.renderer.createElement('div');
+			this.renderer.setProperty(autoItem, 'textContent', 'Auto');
+			this.renderer.setAttribute(autoItem, 'data-quality', 'auto');
+			this.renderer.listen(autoItem, 'click', () => {
+				currentSelection = 'auto';
+				for (const ql of qualityLevels) {
 					ql.enabled = true;
 				}
+
 				vhs.autoLevelEnabled = true;
 
-				const controlBar = this.player?.getChild('ControlBar');
-				const progressControl = controlBar?.getChild('ProgressControl');
-				const seekBar = progressControl?.getChild('SeekBar');
+				// Forzar el estimador de ancho de banda a un valor alto (ejemplo: 5 Mbps)
+				if (vhs.bandwidthEstimator && typeof vhs.bandwidthEstimator.sample === 'function') {
+					vhs.bandwidthEstimator.sample(5_000_000, 1000); // 5 Mbps en 1s
+				}
 
-				if (controlBar?.el().querySelector('#vjs-quality-selector')) return;
-
-				const wrapper = this.renderer.createElement('div');
-				this.renderer.setProperty(wrapper, 'id', 'vjs-quality-selector');
-				this.renderer.setStyle(wrapper, 'position', 'relative');
-				this.renderer.setStyle(wrapper, 'marginLeft', '10px');
-
-				const button = this.renderer.createElement('button');
-				this.renderer.setProperty(button, 'textContent', 'Auto ▾');
-				this.renderer.setStyle(button, 'padding', '4px');
-				this.renderer.setStyle(button, 'margin', '4px');
-				this.renderer.setStyle(button, 'background', '#222');
-				this.renderer.setStyle(button, 'color', 'white');
-				this.renderer.setStyle(button, 'border', '1px solid #444');
-				this.renderer.setStyle(button, 'borderRadius', '4px');
-				this.renderer.setStyle(button, 'cursor', 'pointer');
-				this.renderer.setStyle(button, 'fontSize', '12px');
-
-				const menu = this.renderer.createElement('div');
-				this.renderer.setStyle(menu, 'position', 'absolute');
-				this.renderer.setStyle(menu, 'bottom', '120%');
-				this.renderer.setStyle(menu, 'left', '0');
-				this.renderer.setStyle(menu, 'background', '#222');
-				this.renderer.setStyle(menu, 'border', '1px solid #444');
-				this.renderer.setStyle(menu, 'borderRadius', '4px');
-				this.renderer.setStyle(menu, 'padding', '4px 0');
+				updateMenuHighlight();
 				this.renderer.setStyle(menu, 'display', 'none');
-				this.renderer.setStyle(menu, 'zIndex', '1000');
-				this.renderer.setStyle(menu, 'minWidth', '80px');
+			});
+			this.renderer.appendChild(menu, autoItem);
 
-				let currentSelection = 'auto';
-
-				const updateMenuHighlight = () => {
-					const items: NodeListOf<HTMLElement> = menu.querySelectorAll('[data-quality]');
-					items.forEach((item) => {
-						const isActive = item.dataset['quality'] === String(currentSelection);
-
-						this.renderer.setStyle(item, 'padding', '6px 12px');
-						this.renderer.setStyle(item, 'cursor', 'pointer');
-						this.renderer.setStyle(item, 'background', isActive ? '#555' : 'transparent');
-						this.renderer.setStyle(item, 'fontWeight', isActive ? 'bold' : 'normal');
-						this.renderer.setStyle(item, 'color', 'white');
-					});
-					this.renderer.setProperty(button, 'textContent', `${currentSelection === 'auto' ? 'Auto' : currentSelection + 'p'} ▾`);
-				};
-
-				this.renderer.listen(button, 'click', (e: MouseEvent) => {
-					e.stopPropagation();
-					const isHidden = menu.style.display === 'none';
-					this.renderer.setStyle(menu, 'display', isHidden ? 'block' : 'none');
-				});
-
-				this.renderer.listen(this.document, 'click', () => {
-					this.renderer.setStyle(menu, 'display', 'none');
-				});
-
-				const added = new Set<number>();
-				qualityLevels.on('addqualitylevel', () => {
-					let changes = false;
-					for (const ql of qualityLevels) {
-						if (!added.has(ql.height)) {
-							added.add(ql.height);
-							changes = true;
+			Array.from(added)
+				.sort((a: number, b: number) => b - a)
+				.forEach((height) => {
+					const item = this.renderer.createElement('div');
+					this.renderer.setProperty(item, 'textContent', `${height}p`);
+					this.renderer.setAttribute(item, 'data-quality', String(height));
+					this.renderer.listen(item, 'click', () => {
+						currentSelection = `${height}`;
+						for (const level of qualityLevels) {
+							level.enabled = level.height === height;
 						}
-					}
-					if (!changes) return;
+						if (vhs?.autoLevelEnabled !== undefined) {
+							vhs.autoLevelEnabled = false;
+						}
+						const player = this.player;
+						const originalTime = player?.currentTime();
+						const buffered = player?.buffered();
+						let seeked = false;
+						let jump: number | null = null;
 
-					this.renderer.setProperty(menu, 'innerHTML', '');
-
-					// Auto
-					const autoItem = this.renderer.createElement('div');
-					this.renderer.setProperty(autoItem, 'textContent', 'Auto');
-					this.renderer.setAttribute(autoItem, 'data-quality', 'auto');
-					this.renderer.listen(autoItem, 'click', () => {
-						currentSelection = 'auto';
-						for (const ql of qualityLevels) {
-							ql.enabled = true;
+						if (buffered?.length && originalTime) {
+							for (let i = 0; i < buffered.length; i++) {
+								const start = buffered.start(i);
+								const end = buffered.end(i);
+								if (originalTime >= start && originalTime <= end) {
+									const duration = player?.duration();
+									jump = end + 0.05;
+									if (duration && jump !== null && jump >= duration) {
+										jump = start > 0.05 ? start - 0.05 : 0;
+									}
+									if (jump !== null) {
+										player?.currentTime(jump);
+									}
+									seeked = true;
+									break;
+								}
+							}
+						}
+						if (!seeked && typeof originalTime === 'number') {
+							const duration = player?.duration();
+							if (duration) {
+								jump = originalTime + 0.1 < duration ? originalTime + 0.1 : originalTime - 0.1;
+								player?.currentTime(jump);
+							}
 						}
 
-						vhs.autoLevelEnabled = true;
-
-						// Forzar el estimador de ancho de banda a un valor alto (ejemplo: 5 Mbps)
-						if (vhs.bandwidthEstimator && typeof vhs.bandwidthEstimator.sample === 'function') {
-							vhs.bandwidthEstimator.sample(5_000_000, 1000); // 5 Mbps en 1s
+						// Volver al punto original tras el seek
+						if (typeof originalTime === 'number') {
+							player?.one('seeked', () => {
+								setTimeout(() => {
+									player.currentTime(originalTime);
+								}, 100); // pequeño retardo para asegurar el cambio de calidad
+							});
 						}
 
 						updateMenuHighlight();
 						this.renderer.setStyle(menu, 'display', 'none');
 					});
-					this.renderer.appendChild(menu, autoItem);
-
-					Array.from(added)
-						.sort((a: number, b: number) => b - a)
-						.forEach((height) => {
-							const item = this.renderer.createElement('div');
-							this.renderer.setProperty(item, 'textContent', `${height}p`);
-							this.renderer.setAttribute(item, 'data-quality', String(height));
-							this.renderer.listen(item, 'click', () => {
-								currentSelection = `${height}`;
-								for (const level of qualityLevels) {
-									level.enabled = level.height === height;
-								}
-								if (vhs?.autoLevelEnabled !== undefined) {
-									vhs.autoLevelEnabled = false;
-								}
-								const player = this.player;
-								const originalTime = player?.currentTime();
-								const buffered = player?.buffered();
-								let seeked = false;
-								let jump: number | null = null;
-
-								if (buffered?.length && originalTime) {
-									for (let i = 0; i < buffered.length; i++) {
-										const start = buffered.start(i);
-										const end = buffered.end(i);
-										if (originalTime >= start && originalTime <= end) {
-											const duration = player?.duration();
-											jump = end + 0.05;
-											if (duration && jump !== null && jump >= duration) {
-												jump = start > 0.05 ? start - 0.05 : 0;
-											}
-											if (jump !== null) {
-												player?.currentTime(jump);
-											}
-											seeked = true;
-											break;
-										}
-									}
-								}
-								if (!seeked && typeof originalTime === 'number') {
-									const duration = player?.duration();
-									if (duration) {
-										jump = originalTime + 0.1 < duration ? originalTime + 0.1 : originalTime - 0.1;
-										player?.currentTime(jump);
-									}
-								}
-
-								// Volver al punto original tras el seek
-								if (typeof originalTime === 'number') {
-									player?.one('seeked', () => {
-										setTimeout(() => {
-											player.currentTime(originalTime);
-										}, 100); // pequeño retardo para asegurar el cambio de calidad
-									});
-								}
-
-								updateMenuHighlight();
-								this.renderer.setStyle(menu, 'display', 'none');
-							});
-							this.renderer.appendChild(menu, item);
-						});
-
-					updateMenuHighlight();
+					this.renderer.appendChild(menu, item);
 				});
 
-				this.renderer.appendChild(wrapper, button);
-				this.renderer.appendChild(wrapper, menu);
-				this.renderer.appendChild(controlBar?.el(), wrapper);
+			updateMenuHighlight();
+		});
 
-				if (seekBar) {
-					seekBar.on('contextmenu', (event: MouseEvent) => {
-						event.preventDefault();
-						const rect = seekBar.el().getBoundingClientRect();
-						const clickPosition = event.clientX - rect.left;
-						const clickRatio = clickPosition / rect.width;
-						const duration = this.player?.duration?.();
-						if (duration) {
-							const timeInSeconds = clickRatio * duration;
-							this.muestraCortina(event.clientX, event.clientY, timeInSeconds);
-						}
-					});
-				}
+		this.renderer.appendChild(wrapper, button);
+		this.renderer.appendChild(wrapper, menu);
+		this.renderer.appendChild(controlBar?.el(), wrapper);
 
-				this.loading.set(false);
-
-				if (this.momento) {
-					this.player?.currentTime(this.momento > 3 ? this.momento - 3 : this.momento);
-					this.router.navigate([], {
-						queryParams: { momento: null },
-						queryParamsHandling: 'merge',
-						replaceUrl: true,
-					});
+		if (seekBar) {
+			seekBar.on('contextmenu', (event: MouseEvent) => {
+				event.preventDefault();
+				const rect = seekBar.el().getBoundingClientRect();
+				const clickPosition = event.clientX - rect.left;
+				const clickRatio = clickPosition / rect.width;
+				const duration = this.player?.duration?.();
+				if (duration) {
+					const timeInSeconds = clickRatio * duration;
+					this.muestraCortina(event.clientX, event.clientY, timeInSeconds);
 				}
 			});
+		}
 
-			this.player.on('play', () => {
-				if (this.player) {
-					this.esperarChatComponent(this.player);
-				}
+		this.loading.set(false);
+
+		if (this.momento) {
+			this.player?.currentTime(this.momento > 3 ? this.momento - 3 : this.momento);
+			this.router.navigate([], {
+				queryParams: { momento: null },
+				queryParamsHandling: 'merge',
+				replaceUrl: true,
 			});
-
-			// Registrar progreso de fragmentos
-			this.registraProgreso();
-		} catch (error) {
-			console.error('Error loading video:', error);
 		}
 	}
+
 	ngOnDestroy(): void {
 		this.subscription.unsubscribe();
 		this.player?.dispose();
@@ -447,7 +445,9 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 		}
 	}
 
-	async esperarChatComponent(player: Player) {
+	async esperarChatComponent() {
+		const player = this.player;
+		if (!player) return;
 		let retries = 0;
 		while (!this.chatComponent()?.chat() && retries < 30) {
 			await new Promise((resolve) => setTimeout(resolve, 100)); // Espera 0.1 segundos
@@ -460,19 +460,20 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 			?.chat()
 			?.clases.find((clase) => clase.idClase == this.idClase);
 		if (claseChat) {
+			const duration = player.duration();
+			const seekBar = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar');
+			if (!seekBar) return;
+			const rect = seekBar.el().getBoundingClientRect();
+
 			for (const preg of claseChat.mensajes) {
 				if (!preg.pregunta) continue; // saltar mensajes sin tiempo de pregunta
 
-				const duration = player.duration();
 				const preguntaTime = preg.pregunta;
 
 				if (!duration || preguntaTime > duration) continue;
 
 				const clickRatio = preguntaTime / duration;
-				const seekBar = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar');
-				if (!seekBar) continue;
 
-				const rect = seekBar.el().getBoundingClientRect();
 				const preguntaPosX = rect.width * clickRatio;
 
 				// Crear marcador
@@ -504,34 +505,32 @@ export class ReproductionComponent implements OnInit, AfterViewInit, OnDestroy {
 			}
 		}
 	}
-	registraProgreso() {
-		let lastSegmentReported = -1;
-		if (!this.player) return;
-		this.player.on('timeupdate', () => {
-			if (this.player) {
-				const currentTime = this.player.currentTime();
-				console.log('Tiempo: ' + currentTime);
-				if (currentTime === undefined) return;
 
-				// Obtenemos el índice del segmento actual basado en la duración del fragmento (ej. 2s)
-				// Ajusta este valor según la configuración de tu HLS
-				const fragmentDuration = 2;
-				const segmentIndex = Math.floor(currentTime / fragmentDuration);
+	private registraProgreso(segmentReported: Set<number>) {
+		const player = this.player;
+		if (!player) return;
 
-				// Solo registrar si hemos cambiado de segmento
-				if (segmentIndex !== lastSegmentReported) {
-					console.log('Nuevo: ' + segmentIndex + ' ' + typeof segmentIndex);
-					lastSegmentReported = segmentIndex;
-					this.streamingService
-						.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
-						.pipe(take(1))
-						.subscribe({
-							error: (err) => console.error('Error al registrar progreso:', err),
-						});
-				} else {
-					//console.log('Viejo: ' + segmentIndex + ' ' + typeof segmentIndex);
-				}
-			}
-		});
+		const isPaused = player.paused(); // true = pausa, false = reproduciendo
+		if (isPaused || player.ended() || player.seeking()) return;
+
+		const currentTime = player.currentTime();
+		console.log('Tiempo: ' + currentTime);
+		if (currentTime === undefined) return;
+
+		// Obtenemos el índice del segmento actual basado en la duración del fragmento (ej. 2s)
+		// Ajusta este valor según la configuración de tu HLS
+		const fragmentDuration = 2;
+		const segmentIndex = Math.floor(currentTime / fragmentDuration);
+
+		if (!segmentReported.has(segmentIndex)) {
+			segmentReported.add(segmentIndex);
+			console.log('Nuevo: ' + segmentIndex + ' ' + typeof segmentIndex);
+			this.streamingService
+				.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
+				.pipe(take(1))
+				.subscribe({
+					error: (err) => console.error('Error al registrar progreso:', err),
+				});
+		}
 	}
 }

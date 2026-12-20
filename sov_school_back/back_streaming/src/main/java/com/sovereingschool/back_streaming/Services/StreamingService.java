@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -78,9 +79,9 @@ public class StreamingService {
      * @throws NotFoundException Si no hay clases en el curso
      */
     @Async
-    public void convertVideos(Curso curso) throws NotFoundException {
+    public CompletableFuture<Curso> convertVideos(Curso curso) {
         if (curso.getClasesCurso() == null || curso.getClasesCurso().isEmpty()) {
-            throw new NotFoundException("Curso sin clases");
+            return CompletableFuture.failedFuture(new NotFoundException("Curso sin clases"));
         }
 
         Path baseUploadDir = Paths.get(uploadDir);
@@ -97,6 +98,7 @@ public class StreamingService {
                     !direccion.contains(".")) {
                 continue;
             }
+
             CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
                 String originalName = Thread.currentThread().getName();
                 try {
@@ -104,6 +106,7 @@ public class StreamingService {
                     processSingleClase(curso, clase, baseUploadDir, destinationPath);
                 } catch (Exception e) {
                     logger.error("Error en conversión de clase {}: {}", clase.getIdClase(), e.getMessage());
+                    throw new CompletionException(e);
                 } finally {
                     Thread.currentThread().setName(originalName);
                 }
@@ -112,8 +115,16 @@ public class StreamingService {
             futures.add(future);
         }
 
-        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-        logger.info("Finalizado proceso paralelo para curso {}", curso.getIdCurso());
+        CompletableFuture<Void> allOf = CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
+
+        return allOf.handle((ignored, ex) -> {
+            if (ex != null) {
+                logger.warn("Conversión del curso {} finalizada con errores", curso.getIdCurso(), ex);
+            } else {
+                logger.info("Finalizado proceso paralelo para curso {}", curso.getIdCurso());
+            }
+            return curso;
+        });
     }
 
     /**
@@ -638,7 +649,7 @@ public class StreamingService {
 
                 clase.setDireccionClase(destinationPath.resolve("master.m3u8").toString());
                 clase.setCursoClase(curso);
-                this.claseRepo.save(clase);
+                clase = this.claseRepo.save(clase);
                 logger.info("Clase {} convertida con éxito.", clase.getIdClase());
             } catch (IOException e) {
                 logger.error("Error al convertir la clase {}: {}", clase.getIdClase(), e.getMessage());

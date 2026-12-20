@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -18,7 +19,6 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import com.sovereingschool.back_common.Exceptions.InternalServerException;
-import com.sovereingschool.back_common.Exceptions.NotFoundException;
 import com.sovereingschool.back_common.Models.Clase;
 import com.sovereingschool.back_common.Models.Curso;
 import com.sovereingschool.back_common.Models.RoleEnum;
@@ -84,9 +84,8 @@ public class UsuarioCursosService implements IUsuarioCursosService {
         List<UsuarioCursos> usuarios = this.usuarioCursosRepository.findAllByIdCurso(curso.getIdCurso());
 
         // 3. Convertir los videos del curso
-        procesarVideosAsync(curso);
+        Curso cursoActualizado = procesarVideosAsync(curso);
 
-        Curso cursoActualizado = this.cursoRepository.findById(curso.getIdCurso()).get();
         if (usuarios != null && !usuarios.isEmpty()) {
             // 1. Procesar cada usuario
             usuarios.forEach(usuario -> actualizarStatusUsuario(usuario, cursoActualizado));
@@ -504,15 +503,19 @@ public class UsuarioCursosService implements IUsuarioCursosService {
         return claseStatus;
     }
 
-    protected void procesarVideosAsync(Curso curso) throws InternalServerException {
+    protected Curso procesarVideosAsync(Curso curso) throws InternalServerException {
+        if (curso.getClasesCurso() == null || curso.getClasesCurso().isEmpty()) {
+            return curso;
+        }
+
         try {
-            if (curso.getClasesCurso() != null && !curso.getClasesCurso().isEmpty()) {
-                this.streamingService.convertVideos(curso);
-            }
-        } catch (NotFoundException e) {
-            // Restaurar interrupción si es necesario
+            return this.streamingService.convertVideos(curso).get();
+        } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InternalServerException("Error al convertir los videos del curso: " + e.getMessage());
+            throw new InternalServerException("Conversión de videos interrumpida para el curso " + curso.getIdCurso());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            throw new InternalServerException("Error al convertir los videos del curso: " + cause.getMessage());
         }
     }
 
