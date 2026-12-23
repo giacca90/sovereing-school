@@ -564,7 +564,7 @@ export class EditorClaseComponent implements OnInit, AfterViewInit, OnDestroy {
 					break;
 
 				case 'status':
-					this.streamingService.status.set(message);
+					this.streamingService.statusStream.set(message);
 					break;
 
 				default:

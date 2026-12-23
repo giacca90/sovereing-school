@@ -8,6 +8,7 @@ import type Player from 'video.js/dist/types/player';
 import { Clase } from '../../models/Clase';
 import { ClaseChat } from '../../models/ClaseChat';
 import { Curso } from '../../models/Curso';
+import { StatusCurso } from '../../models/CursoUsuario';
 import { CursosService } from '../../services/cursos.service';
 import { StreamingService } from '../../services/streaming.service';
 import { ChatComponent } from '../chat/chat/chat.component';
@@ -43,7 +44,23 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	public idClase: number = 0;
 	public momento: number | null = null;
 	private segmentReported: Set<number> = new Set<number>();
-	private readonly onPlay = () => this.esperarChatComponent();
+	private preguntasGuardadas = new Set<HTMLDivElement>();
+	private segmentosMarcados = new Set<HTMLDivElement>();
+	private statusCurso: StatusCurso | null = null;
+	private readonly onPlay = () => {
+		const player = this.player;
+		if (!player) return;
+		const duration = player.duration();
+		if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+			player.one('loadedmetadata', () => {
+				this.esperarChatComponent();
+				this.marcarPartesVistas();
+			});
+			return;
+		}
+		this.esperarChatComponent();
+		this.marcarPartesVistas();
+	};
 	private readonly onTimeUpdate = () => this.registraProgreso(this.segmentReported);
 
 	private readonly isBrowser: boolean;
@@ -107,34 +124,39 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 				this.idCurso = Number(params['idCurso']);
 				this.idClase = Number(params['idClase']);
 
-				if (this.idClase === 0) {
-					this.cursoService
-						.getStatusCurso(this.idCurso)
-						.pipe(take(1))
-						.subscribe({
-							next: (resp) => {
-								if (resp === 0 || resp === null) {
-									alert('Este curso no está disponible');
-									this.router.navigate(['/']);
-								} else {
-									this.router.navigate(['/repro/' + this.idCurso + '/' + resp]);
+				this.cursoService
+					.getStatusCurso(this.idCurso)
+					.pipe(take(1))
+					.subscribe({
+						next: (cursoUsuario) => {
+							if (!cursoUsuario) {
+								alert('Este curso no está disponible');
+								this.router.navigate(['/']);
+								return;
+							}
+							if (this.idClase === 0) {
+								if (cursoUsuario.status) {
+									this.router.navigate(['/repro/' + this.idCurso + '/' + cursoUsuario.status]);
 								}
-							},
-							error: (e) => {
-								console.error('Error en recibir el estado del curso: ' + e.message);
-							},
-						});
-				} else {
-					console.log('loadData onInit');
-					this.loadData();
-				}
+								return;
+							}
+
+							if (cursoUsuario.statusCurso) {
+								this.statusCurso = cursoUsuario.statusCurso;
+							}
+							this.loadData();
+						},
+						error: (e) => {
+							console.error('Error en recibir el estado del curso: ' + e.message);
+						},
+					});
 			}),
 		);
+
 		this.subscription.add(
 			this.route.queryParams.subscribe((qparams: Params) => {
 				this.momento = Number(qparams['momento']) || null;
 				if (this.momento != null) {
-					console.log('loadData queryParams');
 					this.loadData();
 				}
 			}),
@@ -154,8 +176,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 					const result = clases.find((clase) => clase.idClase == this.idClase);
 					if (result) {
 						this.clase.set(result);
-						console.log('Get Video loadData');
-
 						this.getVideo();
 					}
 				}
@@ -207,12 +227,14 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 			this.player.on('play', this.onPlay);
 			// Registrar progreso de fragmentos
 			this.player.on('timeupdate', this.onTimeUpdate);
+
+			this.marcarPartesVistas();
 		} catch (error) {
 			console.error('Error loading video:', error);
 		}
 	}
 
-	limpiaVideoJs() {
+	private limpiaVideoJs() {
 		this.segmentReported = new Set<number>();
 		this.player?.off('play', this.onPlay);
 		this.player?.off('timeupdate', this.onTimeUpdate);
@@ -235,12 +257,12 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 		if (controlBar?.el().querySelector('#vjs-quality-selector')) return;
 
-		const wrapper = this.renderer.createElement('div');
+		const wrapper: HTMLDivElement = this.renderer.createElement('div');
 		this.renderer.setProperty(wrapper, 'id', 'vjs-quality-selector');
 		this.renderer.setStyle(wrapper, 'position', 'relative');
 		this.renderer.setStyle(wrapper, 'marginLeft', '10px');
 
-		const button = this.renderer.createElement('button');
+		const button: HTMLButtonElement = this.renderer.createElement('button');
 		this.renderer.setProperty(button, 'textContent', 'Auto ▾');
 		this.renderer.setStyle(button, 'padding', '4px');
 		this.renderer.setStyle(button, 'margin', '4px');
@@ -251,7 +273,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		this.renderer.setStyle(button, 'cursor', 'pointer');
 		this.renderer.setStyle(button, 'fontSize', '12px');
 
-		const menu = this.renderer.createElement('div');
+		const menu: HTMLDivElement = this.renderer.createElement('div');
 		this.renderer.setStyle(menu, 'position', 'absolute');
 		this.renderer.setStyle(menu, 'bottom', '120%');
 		this.renderer.setStyle(menu, 'left', '0');
@@ -303,7 +325,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 			this.renderer.setProperty(menu, 'innerHTML', '');
 
 			// Auto
-			const autoItem = this.renderer.createElement('div');
+			const autoItem: HTMLDivElement = this.renderer.createElement('div');
 			this.renderer.setProperty(autoItem, 'textContent', 'Auto');
 			this.renderer.setAttribute(autoItem, 'data-quality', 'auto');
 			this.renderer.listen(autoItem, 'click', () => {
@@ -327,7 +349,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 			Array.from(added)
 				.sort((a: number, b: number) => b - a)
 				.forEach((height) => {
-					const item = this.renderer.createElement('div');
+					const item: HTMLDivElement = this.renderer.createElement('div');
 					this.renderer.setProperty(item, 'textContent', `${height}p`);
 					this.renderer.setAttribute(item, 'data-quality', String(height));
 					this.renderer.listen(item, 'click', () => {
@@ -446,43 +468,59 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	}
 
 	async esperarChatComponent() {
+		this.preguntasGuardadas.forEach((marcador) => (marcador as HTMLElement).remove());
+		this.preguntasGuardadas.clear();
+
 		const player = this.player;
 		if (!player) return;
 		let retries = 0;
-		while (!this.chatComponent()?.chat() && retries < 30) {
-			await new Promise((resolve) => setTimeout(resolve, 100)); // Espera 0.1 segundos
+		while (!this.chatComponent()?.chat() && retries < 30000) {
+			await new Promise((resolve) => setTimeout(resolve, 500)); // Espera 0.1 segundos
 			retries++;
+			//console.log('Retries: ' + retries);
 		}
 		if (!this.chatComponent()?.chat()) return;
-
 		// Ejecutar el código después de verificar que `chat` está definido
 		const claseChat: ClaseChat | undefined = this.chatComponent()
 			?.chat()
 			?.clases.find((clase) => clase.idClase == this.idClase);
 		if (claseChat) {
-			const duration = player.duration();
+			const duration: number | undefined = player.duration();
+
 			const seekBar = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar');
 			if (!seekBar) return;
 			const rect = seekBar.el().getBoundingClientRect();
 
 			for (const preg of claseChat.mensajes) {
-				if (!preg.pregunta) continue; // saltar mensajes sin tiempo de pregunta
+				if (!preg.pregunta) {
+					console.log('!!no pregunta!!');
+					continue;
+				} // saltar mensajes sin tiempo de pregunta
 
 				const preguntaTime = preg.pregunta;
 
-				if (!duration || preguntaTime > duration) continue;
+				//if (!duration || preguntaTime > duration) continue;
+				if (!duration) {
+					console.log('No duration');
+					continue;
+				}
+
+				if (preguntaTime > duration) {
+					console.log('>');
+					continue;
+				}
 
 				const clickRatio = preguntaTime / duration;
 
 				const preguntaPosX = rect.width * clickRatio;
 
 				// Crear marcador
-				const marcador = this.renderer.createElement('div');
+				const marcador: HTMLDivElement = this.renderer.createElement('div');
 				this.renderer.setStyle(marcador, 'position', 'absolute');
 				this.renderer.setStyle(marcador, 'left', `${preguntaPosX}px`);
-				this.renderer.setStyle(marcador, 'top', '0');
+				this.renderer.setStyle(marcador, 'top', '-100%');
 				this.renderer.setStyle(marcador, 'width', '4px');
-				this.renderer.setStyle(marcador, 'height', '100%');
+				this.renderer.setStyle(marcador, 'height', '300%');
 				this.renderer.setStyle(marcador, 'zIndex', '10');
 				this.renderer.setStyle(marcador, 'backgroundColor', '#eab308');
 
@@ -502,6 +540,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 				});
 
 				this.renderer.appendChild(seekBar.el(), marcador);
+				this.preguntasGuardadas.add(marcador);
 			}
 		}
 	}
@@ -514,7 +553,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		if (isPaused || player.ended() || player.seeking()) return;
 
 		const currentTime = player.currentTime();
-		console.log('Tiempo: ' + currentTime);
 		if (currentTime === undefined) return;
 
 		// Obtenemos el índice del segmento actual basado en la duración del fragmento (ej. 2s)
@@ -524,13 +562,53 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 		if (!segmentReported.has(segmentIndex)) {
 			segmentReported.add(segmentIndex);
-			console.log('Nuevo: ' + segmentIndex + ' ' + typeof segmentIndex);
 			this.streamingService
 				.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
 				.pipe(take(1))
 				.subscribe({
 					error: (err) => console.error('Error al registrar progreso:', err),
 				});
+		}
+	}
+
+	marcarPartesVistas() {
+		this.statusCurso?.clases.forEach((statusClase) => {
+			if (statusClase.idClase === this.idClase) {
+				this.segmentReported = new Set<number>(Array.isArray(statusClase.progress) ? statusClase.progress : []);
+			}
+		});
+		this.segmentosMarcados.forEach((marcador) => (marcador as HTMLElement).remove());
+		this.segmentosMarcados.clear();
+
+		const player = this.player;
+		const duration = player?.duration();
+		if (!player || typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+			return;
+		}
+
+		const seekBarEl = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar')?.el() as HTMLElement | undefined;
+
+		if (!seekBarEl) return;
+
+		for (const segment of this.segmentReported) {
+			const startSec = segment * 2;
+			if (startSec >= duration) continue;
+
+			const segDuration = Math.min(2, duration - startSec);
+			const leftPct = (startSec / duration) * 100;
+			const widthPct = (segDuration / duration) * 100;
+
+			const marcador: HTMLDivElement = this.renderer.createElement('div');
+			this.renderer.setStyle(marcador, 'position', 'absolute');
+			this.renderer.setStyle(marcador, 'left', `${leftPct}%`);
+			this.renderer.setStyle(marcador, 'width', `${widthPct}%`);
+			this.renderer.setStyle(marcador, 'top', '0');
+			this.renderer.setStyle(marcador, 'height', '100%');
+			this.renderer.setStyle(marcador, 'background-color', '#193cb8');
+			this.renderer.setStyle(marcador, 'opacity', '0.75');
+
+			this.renderer.appendChild(seekBarEl, marcador);
+			this.segmentosMarcados.add(marcador);
 		}
 	}
 }

@@ -38,6 +38,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sovereingschool.back_common.Models.Clase;
 import com.sovereingschool.back_common.Models.Curso;
 import com.sovereingschool.back_common.Models.Usuario;
+import com.sovereingschool.back_streaming.DTOs.CursoUsusarioDTO;
 import com.sovereingschool.back_streaming.Services.StreamingService;
 import com.sovereingschool.back_streaming.Services.UsuarioCursosService;
 
@@ -109,62 +110,195 @@ class StreamingControllerTest {
         @MockitoBean(name = "entityManagerFactory")
         private EntityManagerFactory entityManagerFactory;
 
-        /**
-         * Prueba la inicialización del stream.
-         */
         @Test
-        @WithMockUser(roles = "USER")
-        void testInitEndpoint() throws Exception {
-                doNothing().when(usuarioCursosService).syncUserCourses();
+        @WithMockUser
+        void getProgresoClase_error() throws Exception {
+                when(usuarioCursosRepository.findByIdUsuario(any())).thenThrow(new RuntimeException("error"));
 
-                mockMvc.perform(get("/init"))
+                mockMvc.perform(get("/progreso/1/1")
+                                .with(request -> {
+                                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                                        "1", null,
+                                                        java.util.List.of(
+                                                                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                                                                        "ROLE_USER")));
+                                        auth.setDetails(1L);
+                                        org.springframework.security.core.context.SecurityContextHolder.getContext()
+                                                        .setAuthentication(auth);
+                                        request.setUserPrincipal(auth);
+                                        return request;
+                                }))
+                                .andExpect(status().isInternalServerError());
+        }
+
+        @Test
+        @WithMockUser
+        void getProgresoClase_success() throws Exception {
+                Long idCurso = 1L;
+                Long idClase = 1L;
+                Long idUsuario = 1L;
+
+                com.sovereingschool.back_streaming.Models.UsuarioCursos usuarioCursos = new com.sovereingschool.back_streaming.Models.UsuarioCursos();
+                usuarioCursos.setIdUsuario(idUsuario);
+
+                com.sovereingschool.back_streaming.Models.StatusCurso statusCurso = new com.sovereingschool.back_streaming.Models.StatusCurso();
+                statusCurso.setIdCurso(idCurso);
+
+                com.sovereingschool.back_streaming.Models.StatusClase statusClase = new com.sovereingschool.back_streaming.Models.StatusClase();
+                statusClase.setIdClase(idClase);
+                statusClase.setTotalSegments(10);
+                statusClase.getProgress().add(1);
+
+                statusCurso.setClases(java.util.List.of(statusClase));
+                usuarioCursos.setCursos(java.util.List.of(statusCurso));
+
+                when(usuarioCursosRepository.findByIdUsuario(idUsuario))
+                                .thenReturn(java.util.Optional.of(usuarioCursos));
+
+                mockMvc.perform(get("/progreso/{idCurso}/{idClase}", idCurso, idClase)
+                                .with(request -> {
+                                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                                        "1", null,
+                                                        java.util.List.of(
+                                                                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                                                                        "ROLE_USER")));
+                                        auth.setDetails(idUsuario);
+                                        org.springframework.security.core.context.SecurityContextHolder.getContext()
+                                                        .setAuthentication(auth);
+                                        request.setUserPrincipal(auth);
+                                        return request;
+                                }))
                                 .andExpect(status().isOk())
-                                .andExpect(content().string("Iniciado stream con exito!!!"));
+                                .andExpect(content().string("10.0"));
+        }
+
+        @Test
+        @WithMockUser
+        void pingFragmento_success() throws Exception {
+                Long idCurso = 1L;
+                Long idClase = 1L;
+                int segment = 5;
+
+                // Mocking user authentication
+                Usuario mockUsuario = new Usuario();
+                mockUsuario.setIdUsuario(1L);
+
+                doNothing().when(streamingService).registrarProgreso(anyLong(), anyLong(), anyLong(), anyInt());
+
+                mockMvc.perform(post("/registrar-fragmento")
+                                .param("idCurso", idCurso.toString())
+                                .param("idClase", idClase.toString())
+                                .param("segment", String.valueOf(segment))
+                                .with(request -> {
+                                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                                        "1", null,
+                                                        java.util.List.of(
+                                                                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                                                                        "ROLE_USER")));
+                                        auth.setDetails(1L);
+                                        org.springframework.security.core.context.SecurityContextHolder.getContext()
+                                                        .setAuthentication(auth);
+                                        request.setUserPrincipal(auth);
+                                        return request;
+                                })
+                                .contentType(MediaType.APPLICATION_JSON))
+                                .andExpect(status().isOk());
+
+                verify(streamingService, times(1)).registrarProgreso(1L, idCurso, idClase, segment);
         }
 
         /**
-         * Prueba la obtención del estado de un curso.
+         * Prueba la actualización exitosa del stream de un curso.
          */
         @Test
-        void testGetStatus() throws Exception {
-                Long idCurso = 1L;
-                Long idUsuario = 123L;
+        @WithMockUser(roles = "ADMIN")
+        void testActualizarCursoStream() throws Exception {
+                Curso curso = new Curso();
+                curso.setIdCurso(1L);
 
-                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                                "user", "password",
-                                java.util.List.of(
-                                                new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                                                                "ROLE_USER")));
-                auth.setDetails(idUsuario);
-                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+                doNothing().when(usuarioCursosService).actualizarCursoStream(any(Curso.class));
 
-                when(usuarioCursosService.getStatus(eq(idUsuario), eq(idCurso))).thenReturn(10L);
-
-                mockMvc.perform(get("/status/{idCurso}", idCurso))
+                mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .post("/actualizar_curso_stream")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(curso)))
                                 .andExpect(status().isOk())
-                                .andExpect(content().string("10"));
 
-                org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                                .andExpect(content().string("Curso stream actualizado con éxito!!!"));
         }
 
         /**
-         * Prueba el error interno al obtener el estado.
+         * Prueba el error al actualizar el stream de un curso.
          */
         @Test
-        @WithMockUser(roles = "USER")
-        void testGetStatus_InternalError() throws Exception {
+        @WithMockUser(roles = "ADMIN")
+        void testActualizarCursoStream_Exception() throws Exception {
+                doThrow(new RuntimeException("error")).when(usuarioCursosService).actualizarCursoStream(any());
+                mockMvc.perform(post("/actualizar_curso_stream")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"))
+                                .andExpect(status().isInternalServerError());
+        }
+
+        /**
+         * Prueba la adición exitosa de una clase.
+         */
+        @Test
+        @WithMockUser(roles = "ADMIN")
+        void testAddClase() throws Exception {
                 Long idCurso = 1L;
-                Long idUsuario = 123L;
+                Clase clase = new Clase();
+                clase.setIdClase(1L);
+                when(usuarioCursosService.addClase(eq(idCurso), any(Clase.class))).thenReturn(true);
 
-                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken("user", "password",
-                                Collections.emptyList());
-                auth.setDetails(idUsuario);
+                mockMvc.perform(put("/addClase/{idCurso}", idCurso)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(clase)))
+                                .andExpect(status().isOk())
+                                .andExpect(content().string("true"));
+        }
 
-                when(usuarioCursosService.getStatus(any(), any())).thenThrow(new RuntimeException("Error de estado"));
+        /**
+         * Prueba el error al añadir una clase.
+         */
+        @Test
+        @WithMockUser(roles = "ADMIN")
+        void testAddClase_Exception() throws Exception {
+                when(usuarioCursosService.addClase(any(), any())).thenThrow(new RuntimeException("error"));
+                mockMvc.perform(put("/addClase/1")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"))
+                                .andExpect(status().isInternalServerError())
+                                .andExpect(content().string("error"));
+        }
 
-                mockMvc.perform(get("/status/{idCurso}", idCurso)
-                                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
-                                                .authentication(auth)))
+        /**
+         * Prueba la conversión de videos de un curso.
+         */
+        @Test
+        @WithMockUser(roles = "ADMIN")
+        void testConvertirVideos() throws Exception {
+                Curso curso = new Curso();
+                curso.setIdCurso(1L);
+                doNothing().when(streamingService).convertVideos(any(Curso.class));
+
+                mockMvc.perform(post("/convertir_videos")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(curso)))
+                                .andExpect(status().isOk())
+                                .andExpect(content().string("Videos convertidos con éxito!!!"));
+        }
+
+        /**
+         * Prueba el error al convertir videos.
+         */
+        @Test
+        @WithMockUser(roles = "ADMIN")
+        void testConvertirVideos_Exception() throws Exception {
+                doThrow(new RuntimeException(new Throwable("cause error"))).when(streamingService).convertVideos(any());
+                mockMvc.perform(post("/convertir_videos")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}"))
                                 .andExpect(status().isInternalServerError());
         }
 
@@ -187,38 +321,16 @@ class StreamingControllerTest {
         }
 
         /**
-         * Prueba la conversión de videos de un curso.
+         * Prueba el error al crear un usuario.
          */
         @Test
         @WithMockUser(roles = "ADMIN")
-        void testConvertirVideos() throws Exception {
-                Curso curso = new Curso();
-                curso.setIdCurso(1L);
-                doNothing().when(streamingService).convertVideos(any(Curso.class));
-
-                mockMvc.perform(post("/convertir_videos")
+        void testCreateUsuario_Exception() throws Exception {
+                when(usuarioCursosService.addNuevoUsuario(any())).thenThrow(new RuntimeException("error"));
+                mockMvc.perform(put("/nuevoUsuario")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(curso)))
-                                .andExpect(status().isOk())
-                                .andExpect(content().string("Videos convertidos con éxito!!!"));
-        }
-
-        /**
-         * Prueba la adición exitosa de una clase.
-         */
-        @Test
-        @WithMockUser(roles = "ADMIN")
-        void testAddClase() throws Exception {
-                Long idCurso = 1L;
-                Clase clase = new Clase();
-                clase.setIdClase(1L);
-                when(usuarioCursosService.addClase(eq(idCurso), any(Clase.class))).thenReturn(true);
-
-                mockMvc.perform(put("/addClase/{idCurso}", idCurso)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(clase)))
-                                .andExpect(status().isOk())
-                                .andExpect(content().string("true"));
+                                .content("{}"))
+                                .andExpect(status().isInternalServerError());
         }
 
         /**
@@ -269,23 +381,97 @@ class StreamingControllerTest {
         }
 
         /**
-         * Prueba la actualización exitosa del stream de un curso.
+         * Prueba el error interno al obtener las listas de reproducción.
          */
         @Test
-        @WithMockUser(roles = "ADMIN")
-        void testActualizarCursoStream() throws Exception {
-                Curso curso = new Curso();
-                curso.setIdCurso(1L);
+        @WithMockUser(roles = "USER")
+        void testGetListas_InternalError() throws Exception {
+                Long idCurso = 1L;
+                Long idClase = 1L;
+                String lista = "playlist.m3u8";
 
-                doNothing().when(usuarioCursosService).actualizarCursoStream(any(Curso.class));
+                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase)))
+                                .thenThrow(new com.sovereingschool.back_common.Exceptions.InternalServerException(
+                                                "Error"));
 
-                mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                                .post("/actualizar_curso_stream")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(curso)))
-                                .andExpect(status().isOk())
+                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
+                                .andExpect(status().isInternalServerError());
+        }
 
-                                .andExpect(content().string("Curso stream actualizado con éxito!!!"));
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetListas_NoAuth() throws Exception {
+                // Simular usuario no autenticado eliminando el filtro de seguridad es difícil
+                // con @WithMockUser,
+                // pero podemos probar la lógica de null check si removemos @WithMockUser
+        }
+
+        /**
+         * Prueba la obtención de listas cuando no hay ruta padre.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetListas_NoParentPath() throws Exception {
+                Long idCurso = 1L;
+                Long idClase = 1L;
+                String lista = "playlist.m3u8";
+
+                // Una ruta sin padre (solo el nombre del archivo)
+                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn("video.mp4");
+
+                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
+                                .andExpect(status().isNotFound());
+        }
+
+        /**
+         * Prueba el error cuando no se encuentra la lista de reproducción.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetListas_NotFound() throws Exception {
+                Long idCurso = 1L;
+                Long idClase = 1L;
+                String lista = "nonexistent.m3u8";
+
+                String mockDireccion = "/tmp/courses/1/1/video.mp4";
+                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn(mockDireccion);
+
+                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
+                                .andExpect(status().isNotFound());
+        }
+
+        /**
+         * Prueba la obtención exitosa de las listas de reproducción.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetListas_Success() throws Exception {
+                Long idCurso = 100L;
+                Long idClase = 1L;
+                String lista = "playlist.m3u8";
+
+                // Mock de la ruta de la clase
+                String mockDireccion = "/tmp/courses/100/video.mp4";
+                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn(mockDireccion);
+
+                // Crear archivo mock para la lista
+                java.nio.file.Path listPath = java.nio.file.Paths.get("/tmp/courses/100/playlist.m3u8");
+                if (!java.nio.file.Files.exists(listPath)) {
+                        java.nio.file.Files.createDirectories(listPath.getParent());
+                        java.nio.file.Files.createFile(listPath);
+                }
+
+                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
+                                .andExpect(status().isOk());
+        }
+
+        /**
+         * Prueba el acceso denegado a las listas de reproducción.
+         */
+        @Test
+        void testGetListas_Unauthorized() throws Exception {
+                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", 1L, 1L, "playlist.m3u8"))
+                                .andExpect(status().isUnauthorized());
         }
 
         /**
@@ -309,6 +495,28 @@ class StreamingControllerTest {
 
                 mockMvc.perform(get("/getPreview/{idPreview}", idPreview))
                                 .andExpect(status().isOk());
+        }
+
+        /**
+         * Prueba el error genérico al obtener la lista de previsualización.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetPreviewList_Exception() throws Exception {
+                when(streamingService.getPreview(any())).thenThrow(new RuntimeException("error"));
+                mockMvc.perform(get("/getPreview/error"))
+                                .andExpect(status().isInternalServerError());
+        }
+
+        /**
+         * Prueba el error cuando no se encuentra la lista de previsualización.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetPreviewList_NotFound() throws Exception {
+                when(streamingService.getPreview(any())).thenReturn(null);
+                mockMvc.perform(get("/getPreview/missing"))
+                                .andExpect(status().isNotFound());
         }
 
         /**
@@ -340,6 +548,17 @@ class StreamingControllerTest {
         }
 
         /**
+         * Prueba el error genérico al obtener partes de previsualización.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testGetPreviewParts_Exception() throws Exception {
+                when(streamingService.getPreview(any())).thenThrow(new RuntimeException("error"));
+                mockMvc.perform(get("/getPreview/error/part1"))
+                                .andExpect(status().isInternalServerError());
+        }
+
+        /**
          * Prueba el error cuando no se encuentra una parte de la previsualización.
          */
         @Test
@@ -353,72 +572,74 @@ class StreamingControllerTest {
         }
 
         /**
-         * Prueba la obtención exitosa de las listas de reproducción.
+         * Prueba la obtención del estado de un curso.
          */
         @Test
-        @WithMockUser(roles = "USER")
-        void testGetListas_Success() throws Exception {
-                Long idCurso = 100L;
-                Long idClase = 1L;
-                String lista = "playlist.m3u8";
-
-                // Mock de la ruta de la clase
-                String mockDireccion = "/tmp/courses/100/video.mp4";
-                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn(mockDireccion);
-
-                // Crear archivo mock para la lista
-                java.nio.file.Path listPath = java.nio.file.Paths.get("/tmp/courses/100/playlist.m3u8");
-                if (!java.nio.file.Files.exists(listPath)) {
-                        java.nio.file.Files.createDirectories(listPath.getParent());
-                        java.nio.file.Files.createFile(listPath);
-                }
-
-                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
-                                .andExpect(status().isOk());
-        }
-
-        /**
-         * Prueba el error cuando no se encuentra la lista de reproducción.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetListas_NotFound() throws Exception {
+        void testGetStatus() throws Exception {
                 Long idCurso = 1L;
-                Long idClase = 1L;
-                String lista = "nonexistent.m3u8";
+                Long idUsuario = 123L;
 
-                String mockDireccion = "/tmp/courses/1/1/video.mp4";
-                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn(mockDireccion);
+                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                                "user", "password",
+                                java.util.List.of(
+                                                new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                                                                "ROLE_USER")));
+                auth.setDetails(idUsuario);
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
 
-                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
-                                .andExpect(status().isNotFound());
+                when(usuarioCursosService.getStatus(eq(idUsuario), eq(idCurso)))
+                                .thenReturn(new CursoUsusarioDTO(10L, null));
+
+                mockMvc.perform(get("/status/{idCurso}", idCurso))
+                                .andExpect(status().isOk())
+                                .andExpect(content().string("10"));
+
+                org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }
 
         /**
-         * Prueba la transmisión exitosa de un video.
+         * Prueba el error interno al obtener el estado.
          */
         @Test
         @WithMockUser(roles = "USER")
-        void testStreamVideo_Success() throws Exception {
-                Long idCurso = 101L;
-                Long idClase = 1L;
-                String lista = "playlist.m3u8";
-                String video = "segment1.ts";
+        void testGetStatus_InternalError() throws Exception {
+                Long idCurso = 1L;
+                Long idUsuario = 123L;
 
-                String mockDireccion = "/tmp/courses/101/video.mp4";
-                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn(mockDireccion);
+                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken("user", "password",
+                                Collections.emptyList());
+                auth.setDetails(idUsuario);
 
-                // Ahora el controlador resuelve el video relativo al padre de la clase
-                java.nio.file.Path videoPath = java.nio.file.Paths.get("/tmp/courses/101/" + lista + "/" + video);
+                when(usuarioCursosService.getStatus(any(), any())).thenThrow(new RuntimeException("Error de estado"));
 
-                if (!java.nio.file.Files.exists(videoPath.getParent())) {
-                        java.nio.file.Files.createDirectories(videoPath.getParent());
-                }
-                if (!java.nio.file.Files.exists(videoPath)) {
-                        java.nio.file.Files.createFile(videoPath);
-                }
-                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}/{video}", idCurso, idClase, lista, video))
-                                .andExpect(status().isOk());
+                mockMvc.perform(get("/status/{idCurso}", idCurso)
+                                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                                                .authentication(auth)))
+                                .andExpect(status().isInternalServerError());
+        }
+
+        /**
+         * Prueba el error al inicializar el stream.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testInit_Exception() throws Exception {
+                doThrow(new RuntimeException("error")).when(usuarioCursosService).syncUserCourses();
+                mockMvc.perform(get("/init"))
+                                .andExpect(status().isInternalServerError());
+        }
+
+        /**
+         * Prueba la inicialización del stream.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testInitEndpoint() throws Exception {
+                doNothing().when(usuarioCursosService).syncUserCourses();
+
+                mockMvc.perform(get("/init"))
+                                .andExpect(status().isOk())
+                                .andExpect(content().string("Iniciado stream con exito!!!"));
         }
 
         /**
@@ -437,41 +658,6 @@ class StreamingControllerTest {
 
                 mockMvc.perform(get("/{idCurso}/{idClase}/{lista}/{video}", idCurso, idClase, lista, video))
                                 .andExpect(status().isNotFound());
-        }
-
-        /**
-         * Prueba el error interno al obtener las listas de reproducción.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetListas_InternalError() throws Exception {
-                Long idCurso = 1L;
-                Long idClase = 1L;
-                String lista = "playlist.m3u8";
-
-                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase)))
-                                .thenThrow(new com.sovereingschool.back_common.Exceptions.InternalServerException(
-                                                "Error"));
-
-                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetListas_NoAuth() throws Exception {
-                // Simular usuario no autenticado eliminando el filtro de seguridad es difícil
-                // con @WithMockUser,
-                // pero podemos probar la lógica de null check si removemos @WithMockUser
-        }
-
-        /**
-         * Prueba el acceso denegado a las listas de reproducción.
-         */
-        @Test
-        void testGetListas_Unauthorized() throws Exception {
-                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", 1L, 1L, "playlist.m3u8"))
-                                .andExpect(status().isUnauthorized());
         }
 
         /**
@@ -505,29 +691,39 @@ class StreamingControllerTest {
         }
 
         /**
+         * Prueba la transmisión exitosa de un video.
+         */
+        @Test
+        @WithMockUser(roles = "USER")
+        void testStreamVideo_Success() throws Exception {
+                Long idCurso = 101L;
+                Long idClase = 1L;
+                String lista = "playlist.m3u8";
+                String video = "segment1.ts";
+
+                String mockDireccion = "/tmp/courses/101/video.mp4";
+                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn(mockDireccion);
+
+                // Ahora el controlador resuelve el video relativo al padre de la clase
+                java.nio.file.Path videoPath = java.nio.file.Paths.get("/tmp/courses/101/" + lista + "/" + video);
+
+                if (!java.nio.file.Files.exists(videoPath.getParent())) {
+                        java.nio.file.Files.createDirectories(videoPath.getParent());
+                }
+                if (!java.nio.file.Files.exists(videoPath)) {
+                        java.nio.file.Files.createFile(videoPath);
+                }
+                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}/{video}", idCurso, idClase, lista, video))
+                                .andExpect(status().isOk());
+        }
+
+        /**
          * Prueba la transmisión de video no autorizada.
          */
         @Test
         void testStreamVideo_Unauthorized() throws Exception {
                 mockMvc.perform(get("/{idCurso}/{idClase}/{lista}/{video}", 1L, 1L, "l", "v"))
                                 .andExpect(status().isUnauthorized());
-        }
-
-        /**
-         * Prueba la obtención de listas cuando no hay ruta padre.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetListas_NoParentPath() throws Exception {
-                Long idCurso = 1L;
-                Long idClase = 1L;
-                String lista = "playlist.m3u8";
-
-                // Una ruta sin padre (solo el nombre del archivo)
-                when(usuarioCursosService.getClase(any(), eq(idCurso), eq(idClase))).thenReturn("video.mp4");
-
-                mockMvc.perform(get("/{idCurso}/{idClase}/{lista}", idCurso, idClase, lista))
-                                .andExpect(status().isNotFound());
         }
 
         /**
@@ -581,199 +777,5 @@ class StreamingControllerTest {
                                 .header("Range", "bytes=0-100"))
                                 .andExpect(status().isPartialContent())
                                 .andExpect(content().string("test content"));
-        }
-
-        /**
-         * Prueba el error cuando no se encuentra la lista de previsualización.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetPreviewList_NotFound() throws Exception {
-                when(streamingService.getPreview(any())).thenReturn(null);
-                mockMvc.perform(get("/getPreview/missing"))
-                                .andExpect(status().isNotFound());
-        }
-
-        /**
-         * Prueba el error genérico al obtener la lista de previsualización.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetPreviewList_Exception() throws Exception {
-                when(streamingService.getPreview(any())).thenThrow(new RuntimeException("error"));
-                mockMvc.perform(get("/getPreview/error"))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        /**
-         * Prueba el error genérico al obtener partes de previsualización.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testGetPreviewParts_Exception() throws Exception {
-                when(streamingService.getPreview(any())).thenThrow(new RuntimeException("error"));
-                mockMvc.perform(get("/getPreview/error/part1"))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        /**
-         * Prueba el error al actualizar el stream de un curso.
-         */
-        @Test
-        @WithMockUser(roles = "ADMIN")
-        void testActualizarCursoStream_Exception() throws Exception {
-                doThrow(new RuntimeException("error")).when(usuarioCursosService).actualizarCursoStream(any());
-                mockMvc.perform(post("/actualizar_curso_stream")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{}"))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        /**
-         * Prueba el error al añadir una clase.
-         */
-        @Test
-        @WithMockUser(roles = "ADMIN")
-        void testAddClase_Exception() throws Exception {
-                when(usuarioCursosService.addClase(any(), any())).thenThrow(new RuntimeException("error"));
-                mockMvc.perform(put("/addClase/1")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{}"))
-                                .andExpect(status().isInternalServerError())
-                                .andExpect(content().string("error"));
-        }
-
-        /**
-         * Prueba el error al crear un usuario.
-         */
-        @Test
-        @WithMockUser(roles = "ADMIN")
-        void testCreateUsuario_Exception() throws Exception {
-                when(usuarioCursosService.addNuevoUsuario(any())).thenThrow(new RuntimeException("error"));
-                mockMvc.perform(put("/nuevoUsuario")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{}"))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        /**
-         * Prueba el error al convertir videos.
-         */
-        @Test
-        @WithMockUser(roles = "ADMIN")
-        void testConvertirVideos_Exception() throws Exception {
-                doThrow(new RuntimeException(new Throwable("cause error"))).when(streamingService).convertVideos(any());
-                mockMvc.perform(post("/convertir_videos")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content("{}"))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        /**
-         * Prueba el error al inicializar el stream.
-         */
-        @Test
-        @WithMockUser(roles = "USER")
-        void testInit_Exception() throws Exception {
-                doThrow(new RuntimeException("error")).when(usuarioCursosService).syncUserCourses();
-                mockMvc.perform(get("/init"))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        @Test
-        @WithMockUser
-        void getProgresoClase_success() throws Exception {
-                Long idCurso = 1L;
-                Long idClase = 1L;
-                Long idUsuario = 1L;
-
-                com.sovereingschool.back_streaming.Models.UsuarioCursos usuarioCursos = new com.sovereingschool.back_streaming.Models.UsuarioCursos();
-                usuarioCursos.setIdUsuario(idUsuario);
-
-                com.sovereingschool.back_streaming.Models.StatusCurso statusCurso = new com.sovereingschool.back_streaming.Models.StatusCurso();
-                statusCurso.setIdCurso(idCurso);
-
-                com.sovereingschool.back_streaming.Models.StatusClase statusClase = new com.sovereingschool.back_streaming.Models.StatusClase();
-                statusClase.setIdClase(idClase);
-                statusClase.setTotalSegments(10);
-                statusClase.getProgress().add(1);
-
-                statusCurso.setClases(java.util.List.of(statusClase));
-                usuarioCursos.setCursos(java.util.List.of(statusCurso));
-
-                when(usuarioCursosRepository.findByIdUsuario(idUsuario))
-                                .thenReturn(java.util.Optional.of(usuarioCursos));
-
-                mockMvc.perform(get("/progreso/{idCurso}/{idClase}", idCurso, idClase)
-                                .with(request -> {
-                                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                                                        "1", null,
-                                                        java.util.List.of(
-                                                                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                                                                                        "ROLE_USER")));
-                                        auth.setDetails(idUsuario);
-                                        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                                                        .setAuthentication(auth);
-                                        request.setUserPrincipal(auth);
-                                        return request;
-                                }))
-                                .andExpect(status().isOk())
-                                .andExpect(content().string("10.0"));
-        }
-
-        @Test
-        @WithMockUser
-        void getProgresoClase_error() throws Exception {
-                when(usuarioCursosRepository.findByIdUsuario(any())).thenThrow(new RuntimeException("error"));
-
-                mockMvc.perform(get("/progreso/1/1")
-                                .with(request -> {
-                                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                                                        "1", null,
-                                                        java.util.List.of(
-                                                                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                                                                                        "ROLE_USER")));
-                                        auth.setDetails(1L);
-                                        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                                                        .setAuthentication(auth);
-                                        request.setUserPrincipal(auth);
-                                        return request;
-                                }))
-                                .andExpect(status().isInternalServerError());
-        }
-
-        @Test
-        @WithMockUser
-        void pingFragmento_success() throws Exception {
-                Long idCurso = 1L;
-                Long idClase = 1L;
-                int segment = 5;
-
-                // Mocking user authentication
-                Usuario mockUsuario = new Usuario();
-                mockUsuario.setIdUsuario(1L);
-
-                doNothing().when(streamingService).registrarProgreso(anyLong(), anyLong(), anyLong(), anyInt());
-
-                mockMvc.perform(post("/registrar-fragmento")
-                                .param("idCurso", idCurso.toString())
-                                .param("idClase", idClase.toString())
-                                .param("segment", String.valueOf(segment))
-                                .with(request -> {
-                                        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                                                        "1", null,
-                                                        java.util.List.of(
-                                                                        new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                                                                                        "ROLE_USER")));
-                                        auth.setDetails(1L);
-                                        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                                                        .setAuthentication(auth);
-                                        request.setUserPrincipal(auth);
-                                        return request;
-                                })
-                                .contentType(MediaType.APPLICATION_JSON))
-                                .andExpect(status().isOk());
-
-                verify(streamingService, times(1)).registrarProgreso(1L, idCurso, idClase, segment);
         }
 }

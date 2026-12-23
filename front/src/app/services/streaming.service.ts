@@ -14,7 +14,7 @@ export class StreamingService {
 	// URL del flujo RTMP
 	public rtmpUrl: string = '';
 	// URL de la previsualización de OBS
-	public status = signal<string>('');
+	public statusStream = signal<string>('');
 	public UrlPreview = signal<string>('');
 	public streamId: string | null = null;
 	private pc!: RTCPeerConnection;
@@ -119,7 +119,7 @@ export class StreamingService {
 
 			if (!win?.WebSocket) {
 				const msg = '❌ WebSocket no soportado en este navegador.';
-				this.status.set(msg);
+				this.statusStream.set(msg);
 				return reject(new Error(msg));
 			}
 
@@ -130,7 +130,7 @@ export class StreamingService {
 
 			this.ws.onopen = () => {
 				console.log('🔗 Conexión WebSocket abierta');
-				this.status.set('Conexión establecida. Enviando ID de usuario...');
+				this.statusStream.set('Conexión establecida. Enviando ID de usuario...');
 				this.ws?.send(JSON.stringify({ type: 'userId' }));
 			};
 
@@ -205,7 +205,7 @@ export class StreamingService {
 			this.ws.send(JSON.stringify({ type: 'offer', streamId: this.streamId, sdp: offer.sdp }));
 		} catch (err) {
 			console.error('🚨 Error en emitirWebOBS:', err);
-			this.status.set(`❌ Error: ${(err as Error).message}`);
+			this.statusStream.set(`❌ Error: ${(err as Error).message}`);
 			this.emitiendo.set(false);
 			throw err;
 		}
@@ -220,10 +220,10 @@ export class StreamingService {
 	detenerWebOBS() {
 		if (this.ws) {
 			this.ws.send(JSON.stringify({ 'type': 'detenerStreamWebRTC', 'streamId': this.streamId }));
-			this.status.set('Deteniendo la emisión...');
+			this.statusStream.set('Deteniendo la emisión...');
 		} else {
 			console.error('No se pudo detener WebRTC');
-			this.status.set('<span style="color: red; font-weight: bold;">No se pudo detener WebRTC</span>');
+			this.statusStream.set('<span style="color: red; font-weight: bold;">No se pudo detener WebRTC</span>');
 		}
 		this.emitiendo.set(false);
 	}
@@ -239,7 +239,7 @@ export class StreamingService {
 
 		if (!win?.WebSocket) {
 			const msg = '❌ WebSocket no soportado en este navegador.';
-			this.status.set(msg);
+			this.statusStream.set(msg);
 			return;
 		}
 
@@ -257,7 +257,7 @@ export class StreamingService {
 
 		this.ws.onopen = () => {
 			console.log('✅ Conexión WebSocket establecida con OBS');
-			this.status.set('Conexión WebSocket establecida. Pidiendo URL del servidor...');
+			this.statusStream.set('Conexión WebSocket establecida. Pidiendo URL del servidor...');
 
 			// Pedir la URL RTMP al backend
 			const message = { type: 'request_rtmp_url' };
@@ -316,10 +316,10 @@ export class StreamingService {
 	detenerOBS() {
 		if (this.ws) {
 			this.ws.send(JSON.stringify({ 'type': 'detenerStreamOBS', 'rtmpUrl': this.rtmpUrl }));
-			this.status.set('Deteniendo la emisión...');
+			this.statusStream.set('Deteniendo la emisión...');
 		} else {
 			console.error('No se pudo detener OBS');
-			this.status.set('<span style="color: red; font-weight: bold;">No se pudo detener OBS</span>');
+			this.statusStream.set('<span style="color: red; font-weight: bold;">No se pudo detener OBS</span>');
 		}
 	}
 
@@ -338,7 +338,7 @@ export class StreamingService {
 			console.log('WebSocket cerrado.');
 		}
 
-		this.status.set('Transmisión detenida.');
+		this.statusStream.set('Transmisión detenida.');
 		this.emitiendo.set(false);
 	}
 
@@ -380,7 +380,7 @@ export class StreamingService {
 					case 'rtmp_url':
 						console.log('✅ URL RTMP recibida:', data.message);
 						this.rtmpUrl = data.message;
-						this.status.set('Esperando conexión con OBS...');
+						this.statusStream.set('Esperando conexión con OBS...');
 
 						// Prepara la URL para preview
 						this.UrlPreview.set(`${this.URL}/getPreview/${data.message.split('/').pop()}`);
@@ -391,20 +391,20 @@ export class StreamingService {
 					case 'error':
 						console.error('Error recibido del servidor:', data.message);
 						this.emitiendo.set(false);
-						this.status.set(`<span style="color: red; font-weight: bold;">Error: ${data.message}</span>`);
+						this.statusStream.set(`<span style="color: red; font-weight: bold;">Error: ${data.message}</span>`);
 						break;
 
 					// 🔹 Inicio de emisión OBS
 					case 'start':
 						console.log('🎥 Emisión de OBS iniciada.');
 						this.emitiendo.set(true);
-						this.status.set('Emisión de OBS iniciada.');
+						this.statusStream.set('Emisión de OBS iniciada.');
 						break;
 
 					// 🔹 Información general
 					case 'info':
 						console.log('ℹ️ Info recibida del servidor:', data.message);
-						this.status.set(`Info: ${data.message}`);
+						this.statusStream.set(`Info: ${data.message}`);
 						break;
 
 					// 🔹 Mensaje desconocido
@@ -427,13 +427,13 @@ export class StreamingService {
 			let message = 'Error en la conexión WebSocket';
 			if (event instanceof ErrorEvent) message += ': ' + event.message;
 
-			this.status.set(`<span style="color: red; font-weight: bold;">${message}</span>`);
+			this.statusStream.set(`<span style="color: red; font-weight: bold;">${message}</span>`);
 		};
 
 		this.ws.onclose = () => {
 			console.log('🔌 Conexión WebSocket OBS cerrada.');
 			this.emitiendo.set(false);
-			this.status.set('Conexión WebSocket cerrada.');
+			this.statusStream.set('Conexión WebSocket cerrada.');
 		};
 	}
 
@@ -472,7 +472,7 @@ export class StreamingService {
 					// 🔹 Stream ID confirmado
 					case 'streamId':
 						this.streamId = data.streamId;
-						this.status.set('Todo listo!!');
+						this.statusStream.set('Todo listo!!');
 						resolve(data.streamId as string);
 						break;
 
@@ -488,7 +488,7 @@ export class StreamingService {
 						}
 						this.pendingCandidates.length = 0;
 						console.log('✅ WebRTC completado con éxito');
-						this.status.set('Conexión WebRTC completada con éxito');
+						this.statusStream.set('Conexión WebRTC completada con éxito');
 						break;
 
 					// 🔹 ICE candidate
@@ -521,14 +521,14 @@ export class StreamingService {
 		this.ws.onerror = (event: Event) => {
 			const error = event as ErrorEvent;
 			console.error('⚠️ Error WebSocket:', error.message);
-			this.status.set(`❌ Error en WebSocket: ${error.message}`);
+			this.statusStream.set(`❌ Error en WebSocket: ${error.message}`);
 			this.emitiendo.set(false);
 			reject(new Error(error.message));
 		};
 
 		this.ws.onclose = () => {
 			console.log('🔌 WebSocket cerrado');
-			this.status.set('Conexión cerrada.');
+			this.statusStream.set('Conexión cerrada.');
 			this.emitiendo.set(false);
 		};
 	}

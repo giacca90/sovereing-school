@@ -27,7 +27,6 @@ public class StatusCurso {
 
     private Long idCurso; // El ID del curso al que pertenece este progreso
 
-    // Eliminamos @ElementCollection porque Mongo guarda las listas de forma nativa
     private List<StatusClase> clases;
 
     public StatusCurso(String id, Long idUsuario, Long idCurso, List<StatusClase> clases) {

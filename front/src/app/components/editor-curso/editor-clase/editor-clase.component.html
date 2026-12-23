@@ -18,7 +18,7 @@
 						}
 						<!-- Si es una clase OBS -->
 						@if (this.clase()?.tipoClase === 1) {
-							<app-editor-obs (obsEvent)="obsEvent($event)" [emitiendo]="this.streamingService.emitiendo()" [status]="streamingService.status()" [urlPreview]="this.streamingService.UrlPreview()" [rtmpUrl]="this.streamingService.rtmpUrl"></app-editor-obs>
+							<app-editor-obs (obsEvent)="obsEvent($event)" [emitiendo]="this.streamingService.emitiendo()" [status]="streamingService.statusStream()" [urlPreview]="this.streamingService.UrlPreview()" [rtmpUrl]="this.streamingService.rtmpUrl"></app-editor-obs>
 						}
 					</div>
 				}
@@ -29,7 +29,7 @@
 			</div>
 			<!-- Si es una clase WebOBS -->
 			@if (this.clase()?.tipoClase === 2) {
-				<web-obs class="m-2" (emision)="emiteWebOBS($event)" (savePresets)="savePresets($event)" [isInLive]="this.streamingService.emitiendo()" [status]="streamingService.status()" [savedPresets]="this.savedPresets" [savedFiles]="this.savedFiles"></web-obs>
+				<web-obs class="m-2" (emision)="emiteWebOBS($event)" (savePresets)="savePresets($event)" [isInLive]="this.streamingService.emitiendo()" [status]="streamingService.statusStream()" [savedPresets]="this.savedPresets" [savedFiles]="this.savedFiles"></web-obs>
 			}
 		} @else {
 			<div class="flex grow flex-col items-center md:flex-row md:items-start">

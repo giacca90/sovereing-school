@@ -26,6 +26,7 @@ import com.sovereingschool.back_common.Models.Usuario;
 import com.sovereingschool.back_common.Repositories.ClaseRepository;
 import com.sovereingschool.back_common.Repositories.CursoRepository;
 import com.sovereingschool.back_common.Repositories.UsuarioRepository;
+import com.sovereingschool.back_streaming.DTOs.CursoUsusarioDTO;
 import com.sovereingschool.back_streaming.Interfaces.IUsuarioCursosService;
 import com.sovereingschool.back_streaming.Models.StatusClase;
 import com.sovereingschool.back_streaming.Models.StatusCurso;
@@ -330,7 +331,7 @@ public class UsuarioCursosService implements IUsuarioCursosService {
      * @throws InternalServerException
      */
     @Override
-    public Long getStatus(Long idUsuario, Long idCurso) throws InternalServerException {
+    public CursoUsusarioDTO getStatus(Long idUsuario, Long idCurso) throws InternalServerException {
         UsuarioCursos usuarioCursos = usuarioCursosRepository.findByIdUsuario(idUsuario)
                 .orElseThrow(() -> {
                     logger.error("Usuario no encontrado para streaming: {}", idUsuario);
@@ -339,15 +340,23 @@ public class UsuarioCursosService implements IUsuarioCursosService {
 
         // 1. Lógica para PROF o ADMIN
         if (usuarioCursos.getRolUsuario() == RoleEnum.PROF || usuarioCursos.getRolUsuario() == RoleEnum.ADMIN) {
-            return getFirstClaseIdFromCurso(idCurso);
-        }
+            Long status = getFirstClaseIdFromCurso(idCurso);
+            return new CursoUsusarioDTO(status, null);
 
-        // 2. Lógica para Alumnos (usando Streams para mayor claridad)
-        return usuarioCursos.getCursos().stream()
-                .filter(sc -> sc.getIdCurso().equals(idCurso))
-                .findFirst()
-                .map(this::findNextOrFirstClase)
-                .orElse(0L);
+        } else {
+            // 2. Lógica para Alumnos (usando Streams para mayor claridad)
+            Long status = usuarioCursos.getCursos().stream()
+                    .filter(sc -> sc.getIdCurso().equals(idCurso))
+                    .findFirst()
+                    .map(this::findNextOrFirstClase)
+                    .orElse(0L);
+            return new CursoUsusarioDTO(status,
+                    usuarioCursos.getCursos().stream()
+                            .filter(sc -> sc.getIdCurso().equals(idCurso))
+                            .findFirst()
+                            .orElse(null));
+
+        }
     }
 
     /**

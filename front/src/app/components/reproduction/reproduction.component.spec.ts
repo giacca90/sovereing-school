@@ -59,7 +59,7 @@ describe('ReproductionComponent', () => {
 		queryParamsSubject = new BehaviorSubject<any>({ momento: '45' });
 
 		mockCursosService = {
-			getStatusCurso: jasmine.createSpy('getStatusCurso').and.returnValue(of(2)),
+			getStatusCurso: jasmine.createSpy('getStatusCurso').and.returnValue(of({ status: 2, statusCurso: null })),
 			getCurso: jasmine.createSpy('getCurso').and.returnValue(Promise.resolve(dummyCurso as Curso)),
 		};
 
@@ -1075,7 +1075,7 @@ describe('ReproductionComponent', () => {
 
 	describe('ngOnInit y router params edge cases', () => {
 		it('should navigate to root when idClase is 0 and resp is 0', async () => {
-			mockCursosService.getStatusCurso.and.returnValue(of(0));
+			mockCursosService.getStatusCurso.and.returnValue(of({ status: 0, statusCurso: null }));
 			spyOn(window, 'alert');
 			(component as any).route.params = of({ idCurso: '1', idClase: '0' });
 
@@ -1087,7 +1087,7 @@ describe('ReproductionComponent', () => {
 		});
 
 		it('should navigate to valid class when idClase is 0 and resp > 0', async () => {
-			mockCursosService.getStatusCurso.and.returnValue(of(4));
+			mockCursosService.getStatusCurso.and.returnValue(of({ status: 4, statusCurso: null }));
 			(component as any).route.params = of({ idCurso: '1', idClase: '0' });
 
 			component.ngOnInit();

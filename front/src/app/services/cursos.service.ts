@@ -2,6 +2,7 @@ import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import { catchError, firstValueFrom, map, Observable, of } from 'rxjs';
 import { Curso } from '../models/Curso';
+import { CursoUsuario } from '../models/CursoUsuario';
 import { Plan } from '../models/Plan';
 import { Usuario } from '../models/Usuario';
 
@@ -179,19 +180,19 @@ export class CursosService {
 	/**
 	 * Obtiene el estado actual de un curso en el servicio de streaming.
 	 * @param {number} idCurso - ID del curso.
-	 * @returns {Observable<number>} Observable con el estado del curso.
+	 * @returns {Observable<CursoUsuario | null>} Observable con el estado del curso.
 	 */
-	getStatusCurso(idCurso: number): Observable<number> {
-		return this.http.get<number>(this.backURLStreaming + '/status/' + idCurso, { observe: 'response' }).pipe(
-			map((response: HttpResponse<number>) => {
+	getStatusCurso(idCurso: number): Observable<CursoUsuario | null> {
+		return this.http.get<CursoUsuario>(this.backURLStreaming + '/status/' + idCurso, { observe: 'response' }).pipe(
+			map((response: HttpResponse<CursoUsuario>) => {
 				if (response.ok && response.body) {
 					return response.body;
 				}
-				return 0;
+				return null;
 			}),
 			catchError((e: Error) => {
 				console.error('Error al obtener el estado del curso:', e.message);
-				return of(0);
+				return of(null);
 			}),
 		);
 	}
