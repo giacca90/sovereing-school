@@ -46,21 +46,9 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	private segmentReported: Set<number> = new Set<number>();
 	private preguntasGuardadas = new Set<HTMLDivElement>();
 	private segmentosMarcados = new Set<HTMLDivElement>();
+	private segmentosMarcadosLive = new Set<HTMLDivElement>();
+
 	private statusCurso: StatusCurso | null = null;
-	private readonly onPlay = () => {
-		const player = this.player;
-		if (!player) return;
-		const duration = player.duration();
-		if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
-			player.one('loadedmetadata', () => {
-				this.esperarChatComponent();
-				this.marcarPartesVistas();
-			});
-			return;
-		}
-		this.esperarChatComponent();
-		this.marcarPartesVistas();
-	};
 	private readonly onTimeUpdate = () => this.registraProgreso(this.segmentReported);
 
 	private readonly isBrowser: boolean;
@@ -136,7 +124,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 							}
 							if (this.idClase === 0) {
 								if (cursoUsuario.status) {
-									this.router.navigate(['/repro/' + this.idCurso + '/' + cursoUsuario.status]);
+									this.router.navigate(['/repro/' + this.idCurso + '/' + cursoUsuario.status]).catch((e) => console.error('Error navegando a la clase: ' + e));
 								}
 								return;
 							}
@@ -150,6 +138,8 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 							console.error('Error en recibir el estado del curso: ' + e.message);
 						},
 					});
+				this.segmentosMarcadosLive.forEach((s) => s.remove());
+				this.segmentosMarcadosLive.clear();
 			}),
 		);
 
@@ -224,10 +214,18 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 			this.player.ready(() => this.configuraPlayer());
 
-			this.player.on('play', this.onPlay);
 			// Registrar progreso de fragmentos
+			this.player.one('loadedmetadata', () => {
+				console.log('loadedmetadata');
+				this.esperarChatComponent();
+				this.marcarPartesVistas();
+			});
 			this.player.on('timeupdate', this.onTimeUpdate);
+			this.player.on('pause', this.onTimeUpdate);
+			this.player.on('seeked', this.onTimeUpdate);
+			this.player.on('fullscreenchange', this.onTimeUpdate);
 
+			console.log('getVideo');
 			this.marcarPartesVistas();
 		} catch (error) {
 			console.error('Error loading video:', error);
@@ -236,8 +234,10 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 	private limpiaVideoJs() {
 		this.segmentReported = new Set<number>();
-		this.player?.off('play', this.onPlay);
 		this.player?.off('timeupdate', this.onTimeUpdate);
+		this.player?.off('pause', this.onTimeUpdate);
+		this.player?.off('seeked', this.onTimeUpdate);
+		this.player?.off('fullscreenchange', this.onTimeUpdate);
 	}
 
 	private configuraPlayer(): void {
@@ -549,31 +549,65 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		const player = this.player;
 		if (!player) return;
 
-		const isPaused = player.paused(); // true = pausa, false = reproduciendo
-		if (isPaused || player.ended() || player.seeking()) return;
+		const seekBarEl = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar')?.el() as HTMLElement | undefined;
+		if (!seekBarEl) return;
 
-		const currentTime = player.currentTime();
-		if (currentTime === undefined) return;
+		const duration = player.duration();
+		if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return;
 
-		// Obtenemos el índice del segmento actual basado en la duración del fragmento (ej. 2s)
-		// Ajusta este valor según la configuración de tu HLS
-		const fragmentDuration = 2;
-		const segmentIndex = Math.floor(currentTime / fragmentDuration);
+		const playProgressEl = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar')?.getChild('PlayProgressBar')?.el() as HTMLElement | undefined;
 
-		if (!segmentReported.has(segmentIndex)) {
-			segmentReported.add(segmentIndex);
-			this.streamingService
-				.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
-				.pipe(take(1))
-				.subscribe({
-					error: (err) => console.error('Error al registrar progreso:', err),
-				});
+		if (playProgressEl) {
+			this.renderer.setStyle(playProgressEl, 'background', 'transparent');
+			this.renderer.setStyle(playProgressEl, 'box-shadow', 'none');
+		}
+
+		this.segmentosMarcadosLive.forEach((marcador) => marcador.remove());
+		this.segmentosMarcadosLive.clear();
+
+		const played = player.played();
+		for (let rangeIndex = 0; rangeIndex < played.length; rangeIndex++) {
+			const start = Math.max(0, Math.min(duration, played.start(rangeIndex)));
+			const end = Math.max(0, Math.min(duration, played.end(rangeIndex)));
+			if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+
+			const firstSegment = Math.floor(start / 2);
+			const lastSegmentExclusive = Math.ceil(end / 2);
+			for (let segmentIndex = firstSegment; segmentIndex < lastSegmentExclusive; segmentIndex++) {
+				if (segmentReported.has(segmentIndex)) continue;
+				segmentReported.add(segmentIndex);
+				this.streamingService
+					.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
+					.pipe(take(1))
+					.subscribe({
+						error: (err) => console.error('Error al registrar progreso:', err),
+					});
+			}
+
+			const marcador: HTMLDivElement = this.renderer.createElement('div');
+			marcador.id = 'live';
+			this.renderer.setStyle(marcador, 'position', 'absolute');
+			this.renderer.setStyle(marcador, 'left', `${(start / duration) * 100}%`);
+			this.renderer.setStyle(marcador, 'width', `${((end - start) / duration) * 100}%`);
+			this.renderer.setStyle(marcador, 'top', '0');
+			this.renderer.setStyle(marcador, 'height', '100%');
+			this.renderer.setStyle(marcador, 'background-color', '#193cb8');
+			this.renderer.setStyle(marcador, 'border', 'none');
+			this.renderer.setStyle(marcador, 'outline', 'none');
+			this.renderer.setStyle(marcador, 'box-shadow', 'none');
+			this.renderer.setStyle(marcador, 'box-sizing', 'border-box');
+			this.renderer.setStyle(marcador, 'opacity', '0.75');
+			this.renderer.setStyle(marcador, 'pointer-events', 'none');
+
+			this.renderer.appendChild(seekBarEl, marcador);
+			this.segmentosMarcadosLive.add(marcador);
 		}
 	}
 
 	marcarPartesVistas() {
+		console.log('marcarPartesVistas');
 		this.statusCurso?.clases.forEach((statusClase) => {
-			if (statusClase.idClase === this.idClase) {
+			if (statusClase.idClase == this.idClase) {
 				this.segmentReported = new Set<number>(Array.isArray(statusClase.progress) ? statusClase.progress : []);
 			}
 		});
@@ -599,6 +633,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 			const widthPct = (segDuration / duration) * 100;
 
 			const marcador: HTMLDivElement = this.renderer.createElement('div');
+			marcador.id = 'old';
 			this.renderer.setStyle(marcador, 'position', 'absolute');
 			this.renderer.setStyle(marcador, 'left', `${leftPct}%`);
 			this.renderer.setStyle(marcador, 'width', `${widthPct}%`);

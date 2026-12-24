@@ -844,6 +844,12 @@ describe('ReproductionComponent', () => {
 			let timeupdateCb: Function = () => {};
 			let playCb: Function = () => {};
 			let mockCurrentTime: any = 25;
+			let mockPlayedRanges: [number, number][] = [[0, 25]];
+			const seekBarEl = document.createElement('div');
+			const mockSeekBar = { el: () => seekBarEl };
+			const mockControlBar = {
+				getChild: (name: string) => (name === 'ProgressControl' ? { getChild: (childName: string) => (childName === 'SeekBar' ? mockSeekBar : null) } : null),
+			};
 
 			const mockPlayer = {
 				src: jasmine.createSpy('src'),
@@ -854,12 +860,17 @@ describe('ReproductionComponent', () => {
 					ql.on = () => {};
 					return ql;
 				},
-				getChild: () => ({ el: () => document.createElement('div'), getChild: () => null }),
+				getChild: (name: string) => (name === 'ControlBar' ? mockControlBar : null),
 				currentTime: jasmine.createSpy('currentTime').and.callFake((val?: number) => {
 					if (val !== undefined) mockCurrentTime = val;
 					return mockCurrentTime;
 				}),
 				duration: jasmine.createSpy('duration').and.returnValue(100),
+				played: () => ({
+					length: mockPlayedRanges.length,
+					start: (index: number) => mockPlayedRanges[index][0],
+					end: (index: number) => mockPlayedRanges[index][1],
+				}),
 				buffered: () => ({ length: 0, start: () => 0, end: () => 0 }),
 				one: jasmine.createSpy('one'),
 				on: (evt: string, cb: Function) => {
@@ -884,24 +895,44 @@ describe('ReproductionComponent', () => {
 			mockStreamingService.registrarProgreso.and.returnValue(of({}));
 			timeupdateCb();
 			expect(mockStreamingService.registrarProgreso).toHaveBeenCalledWith(1, 2, 12);
+			expect((seekBarEl.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(25, 60, 184)');
 
-			// Timeupdate 2: currentTime = 25.5 -> segmentIndex = Math.floor(25.5 / 2) = 12 === lastSegmentReported -> skips call
+			// The range grows into segment 13, which is also registered.
 			mockCurrentTime = 25.5;
+			mockPlayedRanges = [[0, 25.5]];
 			mockStreamingService.registrarProgreso.calls.reset();
 			timeupdateCb();
-			expect(mockStreamingService.registrarProgreso).not.toHaveBeenCalled();
+			expect(mockStreamingService.registrarProgreso).toHaveBeenCalledWith(1, 2, 13);
 
-			// Timeupdate 3: currentTime = undefined -> skips call
+			// No new played range means no additional segment is registered.
 			mockCurrentTime = undefined;
 			timeupdateCb();
 			expect(mockStreamingService.registrarProgreso).not.toHaveBeenCalled();
 
 			// Timeupdate 4: currentTime = 45 -> segmentIndex = Math.floor(45 / 2) = 22, with error in registrarProgreso
 			mockCurrentTime = 45;
+			mockPlayedRanges = [[0, 45]];
 			(console.error as jasmine.Spy).calls.reset();
 			mockStreamingService.registrarProgreso.and.returnValue(throwError(() => new Error('Progreso error')));
 			timeupdateCb();
 			expect(console.error).toHaveBeenCalledWith('Error al registrar progreso:', jasmine.any(Error));
+
+			// Played ranges remain disjoint after seeking; unplayed segments are not registered or painted.
+			mockPlayedRanges = [
+				[0, 2],
+				[8, 10],
+			];
+			(component as any).segmentReported = new Set<number>();
+			mockStreamingService.registrarProgreso.calls.reset();
+			mockStreamingService.registrarProgreso.and.returnValue(of({}));
+			timeupdateCb();
+			expect(mockStreamingService.registrarProgreso.calls.allArgs()).toEqual([
+				[1, 2, 0],
+				[1, 2, 4],
+			]);
+			expect(seekBarEl.children.length).toBe(2);
+			expect((seekBarEl.children[0] as HTMLElement).style.width).toBe('2%');
+			expect((seekBarEl.children[1] as HTMLElement).style.left).toBe('8%');
 		});
 	});
 
