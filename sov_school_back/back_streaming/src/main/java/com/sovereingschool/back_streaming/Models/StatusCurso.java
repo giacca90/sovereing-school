@@ -1,5 +1,6 @@
 package com.sovereingschool.back_streaming.Models;
 
+import java.io.Serializable;
 import java.util.List;
 
 // Importaciones específicas para MongoDB
@@ -18,7 +19,7 @@ import lombok.NoArgsConstructor;
 // Creamos un índice compuesto: idUsuario + idCurso.
 // Esto hace que buscar el progreso de un alumno en un curso sea ultra rápido.
 @CompoundIndex(name = "user_course_idx", def = "{'idUsuario': 1, 'idCurso': 1}", unique = true)
-public class StatusCurso {
+public class StatusCurso implements Serializable {
 
     @Id
     private String id; // El ID interno de MongoDB (se genera automáticamente)
@@ -35,4 +36,17 @@ public class StatusCurso {
         this.idCurso = idCurso;
         this.clases = clases;
     }
+
+    public double getProgressPercentage() {
+        if (clases.isEmpty()) {
+            return 0.0;
+        }
+        double suma = 0.0;
+        for (StatusClase clase : clases) {
+            suma += clase.getProgressPercentage();
+        }
+        double calculation = suma / clases.size();
+        return Math.min(calculation, 100.0);
+    }
+
 }

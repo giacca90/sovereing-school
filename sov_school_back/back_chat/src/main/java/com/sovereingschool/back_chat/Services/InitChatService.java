@@ -2,19 +2,26 @@ package com.sovereingschool.back_chat.Services;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.data.mongodb.core.ChangeStreamOptions;
 import org.springframework.data.mongodb.core.ReactiveMongoTemplate;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
 
+import com.sovereingschool.back_chat.Configurations.WebClientConfig;
 import com.sovereingschool.back_chat.DTOs.ClaseChatDTO;
 import com.sovereingschool.back_chat.DTOs.CursoChatDTO;
 import com.sovereingschool.back_chat.DTOs.InitChatDTO;
@@ -28,6 +35,8 @@ import com.sovereingschool.back_chat.Repositories.MensajeChatRepository;
 import com.sovereingschool.back_chat.Repositories.UsuarioChatRepository;
 import com.sovereingschool.back_common.Models.Clase;
 import com.sovereingschool.back_common.Models.Curso;
+import com.sovereingschool.back_common.Models.RoleEnum;
+import com.sovereingschool.back_common.Models.Usuario;
 import com.sovereingschool.back_common.Repositories.ClaseRepository;
 import com.sovereingschool.back_common.Repositories.CursoRepository;
 import com.sovereingschool.back_common.Repositories.UsuarioRepository;
@@ -35,11 +44,14 @@ import com.sovereingschool.back_common.Repositories.UsuarioRepository;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.transaction.Transactional;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
 @Service
 @Transactional
 public class InitChatService {
+    private final String backStreamURL;
+    private final WebClientConfig webClientConfig;
     private final UsuarioChatRepository usuarioChatRepo;
     private final MensajeChatRepository mensajeChatRepo;
     private final UsuarioRepository usuarioRepo;
@@ -63,10 +75,14 @@ public class InitChatService {
      * @param usuarioChatRepo Repositorio de usuarios de chat
      * @param jwtUtil         Utilidad de JWT
      */
-    public InitChatService(CursoChatRepository cursoChatRepo, ClaseRepository claseRepo,
+    public InitChatService(
+            @Value("${variable.BACK_STREAM_DOCKER}") String backStreamURL,
+            CursoChatRepository cursoChatRepo, ClaseRepository claseRepo,
             UsuarioChatRepository usuarioChatRepo, MensajeChatRepository mensajeChatRepo,
             UsuarioRepository usuarioRepo, CursoRepository cursoRepo, SimpMessagingTemplate simpMessagingTemplate,
-            ReactiveMongoTemplate reactiveMongoTemplate) {
+            ReactiveMongoTemplate reactiveMongoTemplate,
+            WebClientConfig webClientConfig) {
+        this.backStreamURL = backStreamURL;
         this.cursoChatRepo = cursoChatRepo;
         this.claseRepo = claseRepo;
         this.usuarioChatRepo = usuarioChatRepo;
@@ -75,6 +91,7 @@ public class InitChatService {
         this.cursoRepo = cursoRepo;
         this.simpMessagingTemplate = simpMessagingTemplate;
         this.reactiveMongoTemplate = reactiveMongoTemplate;
+        this.webClientConfig = webClientConfig;
     }
 
     /**
@@ -108,8 +125,8 @@ public class InitChatService {
                         respuesta.getIdUsuario(), // Long id_usuario
                         null, // String nombre_curso
                         null, // String nombre_clase
-                        nombreUsuario, // String
-                        // nombre_usuario
+                        nombreUsuario, // String nombre_usuario
+                        this.getRangoUsuario(respuesta.getIdUsuario(), respuesta.getIdCurso()), // Int rango usuario
                         null, // String foto_curso
                         this.usuarioRepo.findFotosUsuarioForId(respuesta.getIdUsuario()).get(0).split(",")[0], // String
                         // foto_usuario
@@ -148,6 +165,7 @@ public class InitChatService {
                     nombreCurso, // String nombre_curso
                     nombreClase, // String nombre_clase
                     nombreUsuario, // String nombre_usuario
+                    this.getRangoUsuario(mensaje.getIdUsuario(), mensaje.getIdCurso()), // Integer rango usuario
                     imagenCurso, // String foto_curso
                     usuarioRepo.findFotosUsuarioForId(mensaje.getIdUsuario()).get(0).split(",")[0], // String
                                                                                                     // foto_usuario
@@ -277,6 +295,7 @@ public class InitChatService {
                 curso.getNombreCurso(), // nombreCurso
                 null, // nombreClase
                 null, // nombreUsuario
+                null, // Integer rango usuario
                 curso.getImagenCurso(), // fotoCurso
                 null, // fotoUsuario
                 null, // respuesta
@@ -478,6 +497,69 @@ public class InitChatService {
                 logger.error("[courses_chat] Error al procesar documento: {}", e.getMessage());
             }
         });
+    }
+
+    private Integer getRangoUsuario(Long idUsuario, Long idCurso) {
+        Usuario usuario = this.usuarioRepo.findById(idUsuario).orElse(null);
+        if (usuario == null) {
+            return 0;
+        }
+
+        if (!RoleEnum.USER.equals(usuario.getRollUsuario())) {
+            return -1;
+        }
+
+        Map<Long, Integer> progresos = obtenerProgresosCursoHttp(idCurso, List.of(idUsuario));
+        Integer progreso = progresos.get(idUsuario);
+        return progreso != null ? progreso : 0;
+    }
+
+    private Map<Long, Integer> obtenerProgresosCursoHttp(Long idCurso, List<Long> idsUsuarios) {
+        if (idsUsuarios == null || idsUsuarios.isEmpty()) {
+            return Map.of();
+        }
+
+        try {
+            WebClient webClient = webClientConfig.createSecureWebClient(backStreamURL);
+
+            Map<String, Integer> rawResponse = webClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/status/{idCurso}")
+                            .queryParam("idsUsuarios", idsUsuarios.toArray())
+                            .build(idCurso))
+                    .retrieve()
+                    .onStatus(
+                            HttpStatusCode::isError,
+                            response -> response.bodyToMono(String.class).flatMap(errorBody -> {
+                                logger.error("Error HTTP al consultar progreso del curso {}: {}", idCurso, errorBody);
+                                return Mono.error(new RuntimeException("Error del microservicio: " + errorBody));
+                            }))
+                    .bodyToMono(new ParameterizedTypeReference<Map<String, Integer>>() {
+                    })
+                    .onErrorResume(e -> {
+                        logger.error("Error al conectar con el microservicio para curso {}: {}", idCurso,
+                                e.getMessage());
+                        return Mono.just(Map.of());
+                    })
+                    .block(Duration.ofSeconds(5));
+
+            if (rawResponse == null || rawResponse.isEmpty()) {
+                return Map.of();
+            }
+
+            Map<Long, Integer> resultado = new HashMap<>();
+            for (Map.Entry<String, Integer> entry : rawResponse.entrySet()) {
+                try {
+                    resultado.put(Long.valueOf(entry.getKey()), entry.getValue());
+                } catch (NumberFormatException ignored) {
+                    logger.warn("Clave no numérica en respuesta de progreso: {}", entry.getKey());
+                }
+            }
+            return resultado;
+        } catch (Exception e) {
+            logger.error("Error inesperado obteniendo progreso por HTTP: {}", e.getMessage());
+            return Map.of();
+        }
     }
 
 }

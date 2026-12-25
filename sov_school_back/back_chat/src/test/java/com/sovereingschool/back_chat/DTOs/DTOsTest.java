@@ -11,20 +11,6 @@ import org.junit.jupiter.api.Test;
 class DTOsTest {
 
     @Test
-    void testMensajeChatDTO() {
-        MensajeChatDTO dto = new MensajeChatDTO("1", 2L, 3L, 1L, "Curso", "Clase", "User", "fotoC", "fotoU", null, 0,
-                "Hola", new Date());
-
-        assertEquals("1", dto.idMensaje());
-        assertEquals(1L, dto.idUsuario());
-        assertEquals(2L, dto.idCurso());
-        assertEquals(3L, dto.idClase());
-        assertEquals("Hola", dto.mensaje());
-        assertEquals(0, dto.pregunta());
-        assertNotNull(dto.fecha());
-    }
-
-    @Test
     void testClaseChatDTO() {
         ClaseChatDTO dto = new ClaseChatDTO(10L, 100L, "Nombre", List.of());
 
@@ -48,5 +34,20 @@ class DTOsTest {
         assertEquals(1L, dto.idUsuario());
         assertEquals(0, dto.mensajes().size());
         assertEquals(0, dto.cursos().size());
+    }
+
+    @Test
+    void testMensajeChatDTO() {
+        MensajeChatDTO dto = new MensajeChatDTO("1", 2L, 3L, 1L, "Curso", "Clase", "User", null, "fotoC", "fotoU", null,
+                0,
+                "Hola", new Date());
+
+        assertEquals("1", dto.idMensaje());
+        assertEquals(1L, dto.idUsuario());
+        assertEquals(2L, dto.idCurso());
+        assertEquals(3L, dto.idClase());
+        assertEquals("Hola", dto.mensaje());
+        assertEquals(0, dto.pregunta());
+        assertNotNull(dto.fecha());
     }
 }

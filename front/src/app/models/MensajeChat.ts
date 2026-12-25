@@ -7,6 +7,7 @@ export class MensajeChat {
 	public nombreCurso: string | null;
 	public nombreClase: string | null;
 	public nombreUsuario: string | null;
+	public rangoUsuario: number | null;
 
 	public fotoCurso: string | null;
 	public fotoUsuario: string | null;
@@ -18,7 +19,7 @@ export class MensajeChat {
 
 	public fecha: Date | null;
 
-	constructor(_idMensaje: string | null, _idCurso: number | null, _idClase: number | null, _idUsuario: number | undefined, _nombreCurso: string | null, _nombreClase: string | null, _nombreUsuario: string | null, _fotoCurso: string | null, _fotoUsuario: string | null, _respuesta: MensajeChat | null, _pregunta: number | null, _mensaje: string | null, _fecha: Date | null) {
+	constructor(_idMensaje: string | null, _idCurso: number | null, _idClase: number | null, _idUsuario: number | undefined, _nombreCurso: string | null, _nombreClase: string | null, _nombreUsuario: string | null, _rangoUsuario: number | null, _fotoCurso: string | null, _fotoUsuario: string | null, _respuesta: MensajeChat | null, _pregunta: number | null, _mensaje: string | null, _fecha: Date | null) {
 		this.idMensaje = _idMensaje;
 		this.idCurso = _idCurso;
 		this.idClase = _idClase;
@@ -26,6 +27,7 @@ export class MensajeChat {
 		this.nombreCurso = _nombreCurso;
 		this.nombreClase = _nombreClase;
 		this.nombreUsuario = _nombreUsuario;
+		this.rangoUsuario = _rangoUsuario;
 		this.fotoCurso = _fotoCurso;
 		this.fotoUsuario = _fotoUsuario;
 		this.respuesta = _respuesta;

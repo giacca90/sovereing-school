@@ -50,11 +50,11 @@
 			@if (this.curso()?.clasesCurso) {
 				@for (class of this.curso()!.clasesCurso; track class) {
 					@if (class.idClase == this.idClase) {
-						<div class="mb-2 cursor-pointer font-bold hover:text-green-700" (click)="this.navega(class)" (keydown.enter)="this.navega(class)">
+						<div [style]="getColorClase(class.idClase)" class="mb-2 cursor-pointer font-bold hover:text-green-700!" (click)="this.navega(class)" (keydown.enter)="this.navega(class)">
 							{{ class.nombreClase }}
 						</div>
 					} @else {
-						<div class="mb-2 cursor-pointer hover:text-green-700" (click)="this.navega(class)" (keydown.enter)="this.navega(class)">
+						<div [style]="getColorClase(class.idClase)" class="mb-2 cursor-pointer hover:text-green-700!" (click)="this.navega(class)" (keydown.enter)="this.navega(class)">
 							{{ class.nombreClase }}
 						</div>
 					}

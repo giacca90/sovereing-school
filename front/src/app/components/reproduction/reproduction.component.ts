@@ -216,17 +216,22 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 			// Registrar progreso de fragmentos
 			this.player.one('loadedmetadata', () => {
-				console.log('loadedmetadata');
 				this.esperarChatComponent();
 				this.marcarPartesVistas();
+
+				if (this.momento) {
+					this.player?.currentTime(this.momento > 3 ? this.momento - 3 : this.momento);
+					this.router.navigate([], {
+						queryParams: { momento: null },
+						queryParamsHandling: 'merge',
+						replaceUrl: true,
+					});
+				}
 			});
 			this.player.on('timeupdate', this.onTimeUpdate);
 			this.player.on('pause', this.onTimeUpdate);
 			this.player.on('seeked', this.onTimeUpdate);
 			this.player.on('fullscreenchange', this.onTimeUpdate);
-
-			console.log('getVideo');
-			this.marcarPartesVistas();
 		} catch (error) {
 			console.error('Error loading video:', error);
 		}
@@ -429,15 +434,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		}
 
 		this.loading.set(false);
-
-		if (this.momento) {
-			this.player?.currentTime(this.momento > 3 ? this.momento - 3 : this.momento);
-			this.router.navigate([], {
-				queryParams: { momento: null },
-				queryParamsHandling: 'merge',
-				replaceUrl: true,
-			});
-		}
 	}
 
 	ngOnDestroy(): void {
@@ -477,7 +473,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		while (!this.chatComponent()?.chat() && retries < 30000) {
 			await new Promise((resolve) => setTimeout(resolve, 500)); // Espera 0.1 segundos
 			retries++;
-			//console.log('Retries: ' + retries);
 		}
 		if (!this.chatComponent()?.chat()) return;
 		// Ejecutar el código después de verificar que `chat` está definido
@@ -506,7 +501,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 				}
 
 				if (preguntaTime > duration) {
-					console.log('>');
 					continue;
 				}
 
@@ -605,7 +599,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	}
 
 	marcarPartesVistas() {
-		console.log('marcarPartesVistas');
 		this.statusCurso?.clases.forEach((statusClase) => {
 			if (statusClase.idClase == this.idClase) {
 				this.segmentReported = new Set<number>(Array.isArray(statusClase.progress) ? statusClase.progress : []);
@@ -645,5 +638,43 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 			this.renderer.appendChild(seekBarEl, marcador);
 			this.segmentosMarcados.add(marcador);
 		}
+	}
+
+	getColorClase(idClase: number): { color: string } | undefined {
+		console.log('idClase: ' + idClase);
+		const statusClase = this.statusCurso?.clases ? Array.from(this.statusCurso.clases).find((clase) => clase.idClase === idClase) : undefined;
+		if (!statusClase) {
+			return;
+		}
+
+		const progress = new Set<number>(Array.isArray(statusClase.progress) ? statusClase.progress : []);
+
+		if (statusClase.completed) {
+			return { color: '#a855f7' };
+		}
+
+		const totalSegments = statusClase.totalSegments ?? 0;
+		//const vistos = statusClase.progress instanceof Set ? statusClase.progress.size : Number(statusClase.progress ?? 0);
+
+		if (totalSegments <= 0 || progress.size <= 0) {
+			//return { color: '#000000' };
+			return { color: '#a855f7' };
+		}
+
+		const ratio = Math.min(1, Math.max(0, progress.size / totalSegments));
+		const porcentaje = ratio * 100;
+
+		if (porcentaje >= 100) {
+			return { color: '#a855f7' };
+		}
+
+		const clamped = Math.min(99, Math.max(1, porcentaje));
+		const factor = (clamped - 1) / 98;
+
+		const r = Math.round(factor * 220);
+		const g = Math.round(factor * 38);
+		const b = Math.round(factor * 38);
+
+		return { color: `rgb(${r}, ${g}, ${b})` };
 	}
 }

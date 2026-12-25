@@ -1,0 +1,88 @@
+package com.sovereingschool.back_chat.Configurations;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import reactor.netty.http.client.HttpClient;
+
+import javax.net.ssl.SSLException;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import com.sovereingschool.back_common.Utils.JwtUtil;
+
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
+import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
+
+@Configuration
+public class WebClientConfig {
+
+	@Value("${BACKEND_INSECURE_SSL:false}")
+	private boolean insecureSsl;
+
+	private final JwtUtil jwtUtil;
+
+	public WebClientConfig(JwtUtil jwtUtil) {
+		this.jwtUtil = jwtUtil;
+	}
+
+	// ------------------ Método para crear WebClient seguro con baseUrl
+	// ------------------
+	public WebClient createSecureWebClient(String baseUrl) throws URISyntaxException, SSLException {
+		URI uri = new URI(baseUrl);
+		String host = uri.getHost();
+		int port = uri.getPort();
+
+		HttpClient httpClient = createHttpClient();
+		String authToken = this.jwtUtil.generateToken(null, "server", null);
+
+		String hostHeader = (port == 443 || port == -1) ? host : host + ":" + port;
+
+		return WebClient.builder()
+				.clientConnector(new ReactorClientHttpConnector(httpClient))
+				.baseUrl(baseUrl)
+				.defaultHeader(HttpHeaders.HOST, hostHeader)
+				.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + authToken)
+				.codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(16 * 1024 * 1024))
+				.build();
+	}
+
+	// ------------------ Bean global que siempre envía JWT ------------------
+	@Bean
+	public WebClient webClient(WebClient.Builder builder) throws SSLException {
+		HttpClient httpClient = createHttpClient();
+
+		String authToken = this.jwtUtil.generateToken(null, "server", null);
+
+		return builder
+				.clientConnector(new ReactorClientHttpConnector(httpClient))
+				.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + authToken)
+				.codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(16 * 1024 * 1024))
+				.build();
+	}
+
+	// ------------------ Bean explícito de WebClient.Builder ------------------
+	@Bean
+	public WebClient.Builder webClientBuilder() {
+		return WebClient.builder();
+	}
+
+	// ------------------ Método interno para crear HttpClient ------------------
+	private HttpClient createHttpClient() throws SSLException {
+		if (insecureSsl) {
+			SslContext sslContext = SslContextBuilder.forClient()
+					.trustManager(InsecureTrustManagerFactory.INSTANCE)
+					.build();
+			return HttpClient.create()
+					.secure(t -> t.sslContext(sslContext));
+		} else {
+			return HttpClient.create()
+					.secure();
+		}
+	}
+}

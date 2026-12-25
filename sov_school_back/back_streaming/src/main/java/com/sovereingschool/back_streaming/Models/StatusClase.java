@@ -1,5 +1,6 @@
 package com.sovereingschool.back_streaming.Models;
 
+import java.io.Serializable;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -8,7 +9,7 @@ import lombok.Data;
 
 @Data
 @Builder
-public class StatusClase {
+public class StatusClase implements Serializable {
 
     private Long idClase;
 

@@ -11,6 +11,7 @@ public record MensajeChatDTO(
         String nombreCurso,
         String nombreClase,
         String nombreUsuario,
+        Integer rangoUsuario,
         String fotoCurso,
         String fotoUsuario,
         MensajeChatDTO respuesta,

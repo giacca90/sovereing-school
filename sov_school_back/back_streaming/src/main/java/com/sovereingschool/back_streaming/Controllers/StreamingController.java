@@ -5,7 +5,9 @@ import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -402,6 +404,34 @@ public class StreamingController {
             return new ResponseEntity<>(this.usuarioCursosService.getStatus(idUsuario, idCurso), HttpStatus.OK);
         } catch (Exception e) {
             return new ResponseEntity<>("Error en obtener la clase: " + e.getCause(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @GetMapping(value = "/status/{idCurso}", params = "idsUsuarios")
+    public ResponseEntity<?> getStatusBatch(
+            @PathVariable Long idCurso,
+            @RequestParam(required = false) Long[] idsUsuarios) {
+        try {
+
+            if (idsUsuarios.length == 0) {
+                return new ResponseEntity<>(List.of(), HttpStatus.OK);
+            }
+            Map<Long, Integer> response = new HashMap<>();
+            for (Long idUsuario : idsUsuarios) {
+                double progreso = this.usuarioCursosService
+                        .getStatus(idUsuario, idCurso)
+                        .statusCurso()
+                        .getProgressPercentage();
+
+                int progresoEntero = (int) Math.round(progreso); // o (int) progreso para truncar
+                response.put(idUsuario, progresoEntero);
+            }
+
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(
+                    "Error en obtener el estado de los usuarios: " + e.getCause(),
+                    HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

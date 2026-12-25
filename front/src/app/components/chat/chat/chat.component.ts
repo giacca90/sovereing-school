@@ -205,11 +205,31 @@ export class ChatComponent implements OnDestroy {
 		}
 	}
 
-	navegaAlVideo(idCurso: number, idClase: number, momento?: number): void {
-		if (momento) {
-			this.router.navigate(['/repro', this.loginService.usuario()?.idUsuario, idCurso, idClase], { queryParams: { momento } });
-		} else {
-			this.router.navigate(['/repro', this.loginService.usuario()?.idUsuario, idCurso, idClase]);
+	getColorRango(rango?: number): Record<string, string> {
+		if (rango === -1) {
+			return {
+				'background-image': 'linear-gradient(90deg, #b45309 0%, #fbbf24 50%, #fef08a 100%)',
+				'-webkit-background-clip': 'text',
+				'background-clip': 'text',
+				color: 'transparent',
+			};
 		}
+
+		if (rango !== undefined && rango >= 100) {
+			return { color: '#a855f7' };
+		}
+
+		if (rango === undefined || rango <= 0) {
+			return { color: '#000000' };
+		}
+
+		const clamped = Math.min(99, Math.max(1, rango));
+		const factor = (clamped - 1) / 98;
+
+		const r = Math.round(factor * 220);
+		const g = Math.round(factor * 38);
+		const b = Math.round(factor * 38);
+
+		return { color: `rgb(${r}, ${g}, ${b})` };
 	}
 }

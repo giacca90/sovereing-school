@@ -224,6 +224,7 @@ export class ChatService {
 				null, // nombre curso
 				null, // nombre clase
 				null, // nombre usuario
+				null, // rango Usuario
 				null, // foto curso
 				null, // foto usuario
 				null, // respuesta
@@ -241,6 +242,7 @@ export class ChatService {
 			null, // nombre curso
 			null, // nombre clase
 			null, // nombre usuario
+			null, // rango Usuario
 			null, // foto curso
 			null, // foto usuario
 			resp, // respuesta
