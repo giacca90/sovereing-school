@@ -1,5 +1,5 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-import { Component, ElementRef, HostListener, Inject, OnDestroy, OnInit, PLATFORM_ID, Renderer2, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, HostListener, Inject, OnDestroy, OnInit, PLATFORM_ID, Renderer2, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Params, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { take } from 'rxjs/operators';
@@ -8,7 +8,7 @@ import type Player from 'video.js/dist/types/player';
 import { Clase } from '../../models/Clase';
 import { ClaseChat } from '../../models/ClaseChat';
 import { Curso } from '../../models/Curso';
-import { StatusCurso } from '../../models/CursoUsuario';
+import { StatusClase, StatusCurso } from '../../models/CursoUsuario';
 import { CursosService } from '../../services/cursos.service';
 import { StreamingService } from '../../services/streaming.service';
 import { ChatComponent } from '../chat/chat/chat.component';
@@ -43,13 +43,14 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	public idCurso: number = 0;
 	public idClase: number = 0;
 	public momento: number | null = null;
-	private segmentReported: Set<number> = new Set<number>();
+	//private segmentReported: Set<number> = new Set<number>();
 	private preguntasGuardadas = new Set<HTMLDivElement>();
 	private segmentosMarcados = new Set<HTMLDivElement>();
 	private segmentosMarcadosLive = new Set<HTMLDivElement>();
 
-	private statusCurso: StatusCurso | null = null;
-	private readonly onTimeUpdate = () => this.registraProgreso(this.segmentReported);
+	//private statusCurso: StatusCurso | null = null;
+	private statusCurso = signal<StatusCurso | null>(null);
+	private readonly onTimeUpdate = () => this.registraProgreso();
 
 	private readonly isBrowser: boolean;
 	private readonly subscription: Subscription = new Subscription();
@@ -130,7 +131,8 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 							}
 
 							if (cursoUsuario.statusCurso) {
-								this.statusCurso = cursoUsuario.statusCurso;
+								this.statusCurso.set(cursoUsuario.statusCurso);
+								//this.statusCurso = cursoUsuario.statusCurso;
 							}
 							this.loadData();
 						},
@@ -238,7 +240,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	}
 
 	private limpiaVideoJs() {
-		this.segmentReported = new Set<number>();
 		this.player?.off('timeupdate', this.onTimeUpdate);
 		this.player?.off('pause', this.onTimeUpdate);
 		this.player?.off('seeked', this.onTimeUpdate);
@@ -539,7 +540,32 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		}
 	}
 
-	private registraProgreso(segmentReported: Set<number>) {
+	private normalizarProgress(rawProgress: unknown): Set<number> {
+		const resultado = new Set<number>();
+
+		if (rawProgress instanceof Set) {
+			for (const item of rawProgress as Set<unknown>) {
+				const num = Number(item);
+				if (Number.isFinite(num)) {
+					resultado.add(num);
+				}
+			}
+			return resultado;
+		}
+
+		if (Array.isArray(rawProgress)) {
+			for (const item of rawProgress as unknown[]) {
+				const num = Number(item);
+				if (Number.isFinite(num)) {
+					resultado.add(num);
+				}
+			}
+		}
+
+		return resultado;
+	}
+
+	private registraProgreso() {
 		const player = this.player;
 		if (!player) return;
 
@@ -550,7 +576,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return;
 
 		const playProgressEl = player.getChild('ControlBar')?.getChild('ProgressControl')?.getChild('SeekBar')?.getChild('PlayProgressBar')?.el() as HTMLElement | undefined;
-
 		if (playProgressEl) {
 			this.renderer.setStyle(playProgressEl, 'background', 'transparent');
 			this.renderer.setStyle(playProgressEl, 'box-shadow', 'none');
@@ -560,6 +585,10 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		this.segmentosMarcadosLive.clear();
 
 		const played = player.played();
+		if (!played || played.length === 0) return;
+
+		const nuevosSegmentos: number[] = [];
+
 		for (let rangeIndex = 0; rangeIndex < played.length; rangeIndex++) {
 			const start = Math.max(0, Math.min(duration, played.start(rangeIndex)));
 			const end = Math.max(0, Math.min(duration, played.end(rangeIndex)));
@@ -567,19 +596,28 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 			const firstSegment = Math.floor(start / 2);
 			const lastSegmentExclusive = Math.ceil(end / 2);
+
+			const clases = this.statusCurso()?.clases;
+			let rawProgress: unknown;
+			if (clases) {
+				for (const statusClase of clases) {
+					if (statusClase.idClase === this.idClase) {
+						rawProgress = statusClase.progress;
+						break;
+					}
+				}
+			}
+
+			const vistos = this.normalizarProgress(rawProgress);
+
 			for (let segmentIndex = firstSegment; segmentIndex < lastSegmentExclusive; segmentIndex++) {
-				if (segmentReported.has(segmentIndex)) continue;
-				segmentReported.add(segmentIndex);
-				this.streamingService
-					.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
-					.pipe(take(1))
-					.subscribe({
-						error: (err) => console.error('Error al registrar progreso:', err),
-					});
+				if (!vistos.has(segmentIndex)) {
+					nuevosSegmentos.push(segmentIndex);
+				}
 			}
 
 			const marcador: HTMLDivElement = this.renderer.createElement('div');
-			marcador.id = 'live';
+			this.renderer.addClass(marcador, 'segment-marker-live');
 			this.renderer.setStyle(marcador, 'position', 'absolute');
 			this.renderer.setStyle(marcador, 'left', `${(start / duration) * 100}%`);
 			this.renderer.setStyle(marcador, 'width', `${((end - start) / duration) * 100}%`);
@@ -596,14 +634,67 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 			this.renderer.appendChild(seekBarEl, marcador);
 			this.segmentosMarcadosLive.add(marcador);
 		}
+
+		if (nuevosSegmentos.length === 0) return;
+
+		const uniqueNuevos = Array.from(new Set(nuevosSegmentos));
+
+		// 1. Actualizar signal de forma inmutable para disparar computed/effect y color
+		this.statusCurso.update((actual) => {
+			if (!actual?.clases) return actual;
+
+			const nuevoSetClases = new Set(actual.clases);
+			let cambiado = false;
+
+			for (const clase of actual.clases) {
+				if (clase.idClase !== this.idClase) continue;
+
+				cambiado = true;
+				nuevoSetClases.delete(clase);
+
+				const nuevoProgress = this.normalizarProgress(clase.progress);
+				for (const seg of uniqueNuevos) {
+					nuevoProgress.add(seg);
+				}
+
+				const completed = clase.completed || (clase.totalSegments > 0 && nuevoProgress.size >= clase.totalSegments);
+
+				nuevoSetClases.add({
+					...clase,
+					progress: nuevoProgress,
+					completed,
+				});
+				break;
+			}
+
+			return cambiado ? { ...actual, clases: nuevoSetClases } : actual;
+		});
+
+		// 2. Persistir en backend cada segmento nuevo
+		for (const segmentIndex of uniqueNuevos) {
+			this.streamingService
+				.registrarProgreso(this.idCurso, this.idClase, segmentIndex)
+				.pipe(take(1))
+				.subscribe({
+					error: (err) => console.error('Error al registrar progreso:', err),
+				});
+		}
 	}
 
 	marcarPartesVistas() {
-		this.statusCurso?.clases.forEach((statusClase) => {
-			if (statusClase.idClase == this.idClase) {
-				this.segmentReported = new Set<number>(Array.isArray(statusClase.progress) ? statusClase.progress : []);
+		let segmentReported;
+
+		const clases = this.statusCurso()?.clases;
+		if (clases) {
+			for (const statusClase of clases) {
+				if (statusClase.idClase === this.idClase) {
+					segmentReported = statusClase.progress;
+					break;
+				}
 			}
-		});
+		}
+
+		if (!segmentReported) return;
 		this.segmentosMarcados.forEach((marcador) => (marcador as HTMLElement).remove());
 		this.segmentosMarcados.clear();
 
@@ -617,7 +708,7 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 
 		if (!seekBarEl) return;
 
-		for (const segment of this.segmentReported) {
+		for (const segment of segmentReported) {
 			const startSec = segment * 2;
 			if (startSec >= duration) continue;
 
@@ -640,8 +731,8 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		}
 	}
 
-	getColorClase(idClase: number): { color: string } | undefined {
-		const statusClase = this.statusCurso?.clases ? Array.from(this.statusCurso.clases).find((clase) => clase.idClase === idClase) : undefined;
+	/* getColorClase(idClase: number): { color: string } | undefined {
+		const statusClase = this.statusCurso()?.clases ? Array.from(this.statusCurso()!.clases).find((clase) => clase.idClase === idClase) : undefined;
 		if (!statusClase) {
 			return;
 		}
@@ -667,6 +758,65 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		const ratio = Math.min(1, Math.max(0, progress.size / totalSegments));
 		const porcentaje = ratio * 100;
 
+		if (porcentaje >= 100) {
+			return { color: '#a855f7' };
+		}
+
+		const clamped = Math.min(99, Math.max(1, porcentaje));
+		const factor = (clamped - 1) / 98;
+
+		const r = Math.round(factor * 220);
+		const g = Math.round(factor * 38);
+		const b = Math.round(factor * 38);
+
+		return { color: `rgb(${r}, ${g}, ${b})` };
+	} */
+
+	// Mapa reactivo: solo se recalcula cuando cambia statusCurso()
+	colorPorClase = computed<Record<number, string>>(() => {
+		const curso = this.statusCurso();
+		const mapa: Record<number, string> = {};
+
+		if (!curso?.clases) {
+			return mapa;
+		}
+
+		const clases = Array.isArray(curso.clases) ? curso.clases : Array.from(curso.clases);
+
+		for (const clase of clases) {
+			mapa[clase.idClase] = this.calcularEstiloClase(clase).color;
+		}
+
+		return mapa;
+	});
+
+	private calcularEstiloClase(statusClase: StatusClase): { color: string } {
+		if (statusClase.completed) {
+			return { color: '#a855f7' };
+		}
+
+		const totalSegments = statusClase.totalSegments ?? 0;
+		const rawProgress: unknown = statusClase.progress;
+
+		let vistos = 0;
+		if (rawProgress instanceof Set) {
+			vistos = rawProgress.size;
+		} else if (Array.isArray(rawProgress)) {
+			vistos = new Set(rawProgress).size;
+		} else if (typeof rawProgress === 'number') {
+			vistos = rawProgress;
+		}
+
+		if (totalSegments <= 0 && vistos <= 0) {
+			//return { color: '#000000' };
+			return { color: '#a855f7' };
+		}
+
+		if (totalSegments <= 0 || vistos <= 0) {
+			return { color: '#000000' };
+		}
+
+		const porcentaje = Math.min(100, Math.max(0, (vistos / totalSegments) * 100));
 		if (porcentaje >= 100) {
 			return { color: '#a855f7' };
 		}
