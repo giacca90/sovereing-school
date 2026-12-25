@@ -641,7 +641,6 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 	}
 
 	getColorClase(idClase: number): { color: string } | undefined {
-		console.log('idClase: ' + idClase);
 		const statusClase = this.statusCurso?.clases ? Array.from(this.statusCurso.clases).find((clase) => clase.idClase === idClase) : undefined;
 		if (!statusClase) {
 			return;
@@ -656,9 +655,13 @@ export class ReproductionComponent implements OnInit, OnDestroy {
 		const totalSegments = statusClase.totalSegments ?? 0;
 		//const vistos = statusClase.progress instanceof Set ? statusClase.progress.size : Number(statusClase.progress ?? 0);
 
-		if (totalSegments <= 0 || progress.size <= 0) {
+		if (totalSegments <= 0 && progress.size <= 0) {
 			//return { color: '#000000' };
 			return { color: '#a855f7' };
+		}
+
+		if (totalSegments <= 0 || progress.size <= 0) {
+			return { color: '#000000' };
 		}
 
 		const ratio = Math.min(1, Math.max(0, progress.size / totalSegments));
