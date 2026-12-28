@@ -407,6 +407,7 @@ public class StreamingController {
         }
     }
 
+    // Endpoint interno
     @GetMapping(value = "/status/{idCurso}", params = "idsUsuarios")
     public ResponseEntity<?> getStatusBatch(
             @PathVariable Long idCurso,

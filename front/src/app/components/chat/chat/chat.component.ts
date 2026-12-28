@@ -1,5 +1,5 @@
-import { afterNextRender, Component, ElementRef, input, OnDestroy, signal, viewChild, viewChildren } from '@angular/core';
-import { Router, RouterModule } from '@angular/router';
+import { afterNextRender, Component, ElementRef, model, OnDestroy, signal, viewChild, viewChildren } from '@angular/core';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { CursoChat } from '../../../models/CursoChat';
 import { MensajeChat } from '../../../models/MensajeChat';
@@ -17,8 +17,8 @@ export class ChatComponent implements OnDestroy {
 	 * Inputs inyectados directamente por Angular (ya sea por binding del padre
 	 * o mediante conComponentInputBinding() desde las rutas).
 	 */
-	idCurso = input<number | string | null>(null);
-	idMensaje = input<string | null>(null);
+	idCurso = model<number | string | null>(null);
+	idMensaje = model<string | null>(null);
 
 	readonly mexElements = viewChildren<ElementRef>('mexElement');
 	readonly mexcInputs = viewChildren<ElementRef<HTMLInputElement>>('mexcInput');
@@ -37,8 +37,15 @@ export class ChatComponent implements OnDestroy {
 	constructor(
 		public chatService: ChatService,
 		public loginService: LoginService,
+		private readonly route: ActivatedRoute,
 		private readonly router: Router,
 	) {
+		if (!this.idCurso()) {
+			this.route.paramMap.subscribe((params) => {
+				this.idCurso.set(params.get('idCurso') as number | null);
+				this.idMensaje.set(params.get('id_mensaje') as string | null);
+			});
+		}
 		afterNextRender(() => {
 			this.cargarDatosChat();
 		});
@@ -51,7 +58,7 @@ export class ChatComponent implements OnDestroy {
 		const cursoId = Number(this.idCurso());
 
 		if (!cursoId) {
-			console.error('El curso es nulo o inválido');
+			console.error('El curso es nulo o inválido: ' + this.idCurso());
 			return;
 		}
 

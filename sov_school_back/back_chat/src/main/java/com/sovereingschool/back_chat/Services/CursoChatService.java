@@ -43,9 +43,9 @@ import jakarta.transaction.Transactional;
 @Transactional
 public class CursoChatService {
 
-    private static final String errorUsiario = "Error en obtener el usuario del chat";
-    private static final String errorProfe = "Error en obtener el profesor del curso";
-    private static final String errorCurso = "Error en obtener el curso del chat";
+    private static final String ERROR_USUARIO = "Error en obtener el usuario del chat";
+    private static final String ERROR_PROFE = "Error en obtener el profesor del curso";
+    private static final String ERROR_CURSO = "Error en obtener el curso del chat";
     private final CursoChatRepository cursoChatRepo;
     private final InitChatService initChatService;
     private final CursoRepository cursoRepo;
@@ -170,8 +170,8 @@ public class CursoChatService {
      */
     public void borrarCursoChat(Long idCurso) {
         CursoChat cursoChat = this.cursoChatRepo.findByIdCurso(idCurso).orElseThrow(() -> {
-            logger.error(errorCurso);
-            throw new EntityNotFoundException(errorCurso);
+            logger.error(ERROR_CURSO);
+            throw new EntityNotFoundException(ERROR_CURSO);
         });
         this.cursoChatRepo.delete(cursoChat);
     }
@@ -183,8 +183,8 @@ public class CursoChatService {
      */
     public void borrarUsuarioChat(Long idUsuario) {
         UsuarioChat usuarioChat = this.usuarioChatRepo.findByIdUsuario(idUsuario).orElseThrow(() -> {
-            logger.error(errorUsiario);
-            throw new EntityNotFoundException(errorUsiario);
+            logger.error(ERROR_USUARIO);
+            throw new EntityNotFoundException(ERROR_USUARIO);
         });
         this.usuarioChatRepo.delete(usuarioChat);
     }
@@ -211,8 +211,8 @@ public class CursoChatService {
                     new ArrayList<>());
 
             CursoChat cursoChat = cursoChatRepo.findByIdCurso(clase.getCursoClase().getIdCurso()).orElseThrow(() -> {
-                logger.error(errorCurso);
-                throw new EntityNotFoundException(errorCurso);
+                logger.error(ERROR_CURSO);
+                throw new EntityNotFoundException(ERROR_CURSO);
             });
             List<ClaseChat> clasesChat = cursoChat.getClases();
             // Comprueba si clasesChat ya contiene una clase con el mismo id
@@ -425,8 +425,8 @@ public class CursoChatService {
 
         // Actualizar CursoChat
         CursoChat cursoChat = cursoChatRepo.findByIdCurso(mensajeChatDTO.idCurso()).orElseThrow(() -> {
-            logger.error(errorCurso);
-            throw new EntityNotFoundException(errorCurso);
+            logger.error(ERROR_CURSO);
+            throw new EntityNotFoundException(ERROR_CURSO);
         });
         if (mensajeChatDTO.idClase() == null || mensajeChatDTO.idClase() == 0) {
             cursoChat.getMensajes().add(savedId);
@@ -444,8 +444,8 @@ public class CursoChatService {
         // Actualizar UsuarioChat
         UsuarioChat usuarioChat = usuarioChatRepo.findByIdUsuario(mensajeChatDTO.idUsuario())
                 .orElseThrow(() -> {
-                    logger.error(errorUsiario);
-                    throw new EntityNotFoundException(errorUsiario);
+                    logger.error(ERROR_USUARIO);
+                    throw new EntityNotFoundException(ERROR_USUARIO);
                 });
         if (usuarioChat.getCursos().stream().noneMatch(id -> Objects.equals(id, cursoChat.getId()))) {
             usuarioChat.getCursos().add(cursoChat.getId());
@@ -459,8 +459,8 @@ public class CursoChatService {
                             "Curso no encontrado con id: " + mensajeChatDTO.idCurso()));
             for (Usuario prof : curso.getProfesoresCurso()) {
                 UsuarioChat profChat = usuarioChatRepo.findByIdUsuario(prof.getIdUsuario()).orElseThrow(() -> {
-                    logger.error(errorProfe);
-                    throw new EntityNotFoundException(errorProfe);
+                    logger.error(ERROR_PROFE);
+                    throw new EntityNotFoundException(ERROR_PROFE);
                 });
                 profChat.getMensajes().add(savedId);
                 usuarioChatRepo.save(profChat);
@@ -523,8 +523,8 @@ public class CursoChatService {
                 List<Usuario> profesores = curso.getProfesoresCurso();
                 for (Usuario profesor : profesores) {
                     UsuarioChat profChat = usuarioChatRepo.findByIdUsuario(profesor.getIdUsuario()).orElseThrow(() -> {
-                        logger.error(errorProfe);
-                        throw new EntityNotFoundException(errorProfe);
+                        logger.error(ERROR_PROFE);
+                        throw new EntityNotFoundException(ERROR_PROFE);
                     });
                     profChat.getCursos().add(cursoChat.getId());
                     usuarioChatRepo.save(profChat);
@@ -545,8 +545,8 @@ public class CursoChatService {
     public void mensajeLeido(String message) {
         String[] lMex = message.replaceAll("\"", "").split(",");
         UsuarioChat usuario = this.usuarioChatRepo.findByIdUsuario(Long.parseLong(lMex[0])).orElseThrow(() -> {
-            logger.error(errorUsiario);
-            throw new EntityNotFoundException(errorUsiario);
+            logger.error(ERROR_USUARIO);
+            throw new EntityNotFoundException(ERROR_USUARIO);
         });
         List<String> mensajes = usuario.getMensajes();
         mensajes.remove(lMex[1]);
@@ -623,8 +623,8 @@ public class CursoChatService {
                         // Es un curso nuevo, buscamo el chat de este curso
                         CursoChat cursoChat = cursoChatRepo.findByIdCurso(curso.getIdCurso()).orElseThrow(() -> {
                             // El chat del curso no existe
-                            logger.error(errorCurso);
-                            throw new EntityNotFoundException(errorCurso);
+                            logger.error(ERROR_CURSO);
+                            throw new EntityNotFoundException(ERROR_CURSO);
                         });
                         // Añadimos el ID del CursoChat al usuario
                         usuarioChat.getCursos().add(cursoChat.getId());
@@ -644,8 +644,8 @@ public class CursoChatService {
             for (Usuario profesor : profesores) {
                 UsuarioChat profChat = usuarioChatRepo.findByIdUsuario(profesor.getIdUsuario())
                         .orElseThrow(() -> {
-                            logger.error(errorProfe);
-                            throw new EntityNotFoundException(errorProfe);
+                            logger.error(ERROR_PROFE);
+                            throw new EntityNotFoundException(ERROR_PROFE);
                         });
                 profChat.getCursos().add(cursoChat.getId());
                 usuarioChatRepo.save(profChat);

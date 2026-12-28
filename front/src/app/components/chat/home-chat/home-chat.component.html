@@ -2,7 +2,7 @@
 	@if (this.cargando()) {
 		<p class="ml-4">CARGANDO!!!!</p>
 	} @else {
-		@if (this.chats.length === 0) {
+		@if (this.chats().length === 0) {
 			<p class="ml-4">NO TIENES MENSAJES PENDIENTES.</p>
 		} @else {
 			@for (mensaje of this.chats(); track mensaje.idMensaje) {
@@ -29,7 +29,7 @@
 				}
 			}
 		}
-		@if (this.cursos.length === 0) {
+		@if (this.cursos().length === 0) {
 			<p class="ml-4">NO TIENES CHATS ACTIVOS</p>
 		} @else {
 			@for (curso of this.cursos(); track curso.idCurso) {

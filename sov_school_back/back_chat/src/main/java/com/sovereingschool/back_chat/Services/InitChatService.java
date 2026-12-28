@@ -63,6 +63,8 @@ public class InitChatService {
 
     private final Logger logger = LoggerFactory.getLogger(InitChatService.class);
 
+    private final Map<Long, Integer> progresos;
+
     /**
      * Constructor de InitChatService
      *
@@ -92,6 +94,7 @@ public class InitChatService {
         this.simpMessagingTemplate = simpMessagingTemplate;
         this.reactiveMongoTemplate = reactiveMongoTemplate;
         this.webClientConfig = webClientConfig;
+        this.progresos = new HashMap<>();
     }
 
     /**
@@ -202,6 +205,7 @@ public class InitChatService {
         // Obtiene los cursos del usuario
         List<CursoChatDTO> cursosChatDTO = this.getCursosUser(usuarioChat);
 
+        this.progresos.clear();
         return new InitChatDTO(usuarioChat.getIdUsuario(), mensajesDTO, cursosChatDTO);
     }
 
@@ -276,7 +280,8 @@ public class InitChatService {
         if (ids == null || ids.isEmpty())
             return new ArrayList<>();
         List<MensajeChat> mensajes = mensajeChatRepo.findAllById(ids);
-        return (!mensajes.isEmpty()) ? getMensajesDTO(mensajes) : new ArrayList<>();
+        return (mensajes.isEmpty()) ? new ArrayList<>() : getMensajesDTO(mensajes);
+
     }
 
     /**
@@ -509,8 +514,11 @@ public class InitChatService {
             return -1;
         }
 
-        Map<Long, Integer> progresos = obtenerProgresosCursoHttp(idCurso, List.of(idUsuario));
-        Integer progreso = progresos.get(idUsuario);
+        if (!this.progresos.containsKey(idUsuario)) {
+            Map<Long, Integer> progresosNew = obtenerProgresosCursoHttp(idCurso, List.of(idUsuario));
+            this.progresos.putAll(progresosNew);
+        }
+        Integer progreso = this.progresos.get(idUsuario);
         return progreso != null ? progreso : 0;
     }
 
