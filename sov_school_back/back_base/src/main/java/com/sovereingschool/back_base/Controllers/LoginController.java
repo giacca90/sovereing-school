@@ -34,9 +34,9 @@ public class LoginController {
 
 	private static final Logger logger = LoggerFactory.getLogger(LoginController.class);
 
-	private ILoginService loginService;
+	private final ILoginService loginService;
 
-	private JwtUtil jwtUtil;
+	private final JwtUtil jwtUtil;
 
 	/**
 	 * Constructor de LoginController
@@ -47,127 +47,6 @@ public class LoginController {
 	public LoginController(ILoginService loginService, JwtUtil jwtUtil) {
 		this.loginService = loginService;
 		this.jwtUtil = jwtUtil;
-	}
-
-	/**
-	 * Función para comprobar si el correo existe
-	 * 
-	 * @param correo Correo electrónico del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/{correo}")
-	public ResponseEntity<?> compruebaCorreo(@PathVariable String correo) {
-		Object response = new Object();
-		try {
-			response = this.loginService.compruebaCorreo(correo);
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (Exception e) {
-			response = "Error en obtener el correo del usuario: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para obtener el login del usuario
-	 * 
-	 * @param id       ID del usuario
-	 * @param password Contraseña del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/{id}/{password}")
-	public ResponseEntity<?> getUsuario(@PathVariable Long id, @PathVariable String password) {
-		Object response = new Object();
-		try {
-			AuthResponse authResponse = this.loginService.loginUser(id, password);
-			if (authResponse == null || !authResponse.status()) {
-				response = "Usuario no encontrado en getUsuario";
-				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
-			}
-			String refreshToken = authResponse.refreshToken();
-			authResponse = new AuthResponse(authResponse.status(), authResponse.message(), authResponse.usuario(),
-					authResponse.accessToken(), null);
-			response = authResponse;
-
-			// Construir la cookie segura
-			ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", refreshToken)
-					.httpOnly(true) // No accesible desde JavaScript
-					.secure(true) // Solo por HTTPS
-					.path("/") // Ruta donde será accesible
-					.maxAge(Duration.ofDays(15)) // 15 días
-					.sameSite("None") // Cambia a "None" si trabajas con frontend separado
-					.build();
-
-			return ResponseEntity.ok()
-					.header("Set-Cookie", refreshTokenCookie.toString())
-					.body(response);
-		} catch (Exception e) {
-			response = "Error de login: " + e.getMessage() + "\n" + e.getCause();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para obtener el correo electrónico del usuario
-	 * 
-	 * @param id ID del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/correo/{id}")
-	public ResponseEntity<?> getCorreoLogin(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			String correo = this.loginService.getCorreoLogin(id);
-			if (correo == null) {
-				response = "Usuario no encontrado en getCorreoLogin";
-				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
-			}
-			response = correo;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (Exception e) {
-			response = "Error en obtener el correo: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para obtener la contraseña del usuario
-	 * 
-	 * @param id ID del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/password/{id}")
-	public ResponseEntity<?> getPasswordLogin(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			String password = this.loginService.getPasswordLogin(id);
-			if (password == null) {
-				response = "Usuario no encontrado en getPasswordLogin";
-				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
-			}
-			response = password;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (Exception e) {
-			response = "Error en obtener la contraseña: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para crear un nuevo login
-	 * 
-	 * @param login Objeto Login con los datos del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PostMapping("/new")
-	public ResponseEntity<?> createNuevoLogin(@RequestBody Login login) {
-		Object response = new Object();
-		try {
-			response = this.loginService.createNuevoLogin(login);
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (Exception e) {
-			response = "Error en crear el nuevo login " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
 	}
 
 	/**
@@ -224,6 +103,42 @@ public class LoginController {
 	}
 
 	/**
+	 * Función para comprobar si el correo existe
+	 * 
+	 * @param correo Correo electrónico del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/{correo}")
+	public ResponseEntity<?> compruebaCorreo(@PathVariable String correo) {
+		Object response = new Object();
+		try {
+			response = this.loginService.compruebaCorreo(correo);
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (Exception e) {
+			response = "Error en obtener el correo del usuario: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para crear un nuevo login
+	 * 
+	 * @param login Objeto Login con los datos del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PostMapping("/new")
+	public ResponseEntity<?> createNuevoLogin(@RequestBody Login login) {
+		Object response = new Object();
+		try {
+			response = this.loginService.createNuevoLogin(login);
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (Exception e) {
+			response = "Error en crear el nuevo login " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
 	 * Función para eliminar un login
 	 * 
 	 * @param id ID del usuario
@@ -242,35 +157,74 @@ public class LoginController {
 	}
 
 	/**
-	 * Función para refrescar el token de acceso
+	 * Función para obtener el correo electrónico del usuario
 	 * 
-	 * @param refreshToken Token de refresco
+	 * @param id ID del usuario
 	 * @return ResponseEntity<Object> con el resultado de la operación
 	 */
-	@PostMapping("/refresh")
-	public ResponseEntity<?> refreshAccessToken(
-			@CookieValue(required = false) String refreshToken) {
+	@GetMapping("/correo/{id}")
+	public ResponseEntity<?> getCorreoLogin(@PathVariable Long id) {
 		Object response = new Object();
 		try {
-			if (refreshToken == null || refreshToken.isEmpty()) {
-				response = "El refresh-token no puede ser vacio";
-				return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
-			}
-
-			Long idUsuario = this.jwtUtil.getIdUsuario(refreshToken);
-
-			AuthResponse authResponse = this.loginService.refreshAccessToken(idUsuario);
-			if (authResponse == null || !authResponse.status()) {
-				response = "Usuario no encontrado en refreshAccessToken";
+			String correo = this.loginService.getCorreoLogin(id);
+			if (correo == null) {
+				response = "Usuario no encontrado en getCorreoLogin";
 				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
 			}
-			String newRefreshToken = authResponse.refreshToken();
+			response = correo;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (Exception e) {
+			response = "Error en obtener el correo: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
 
-			response = new AuthResponse(authResponse.status(), authResponse.message(), authResponse.usuario(),
+	/**
+	 * Función para obtener la contraseña del usuario
+	 * 
+	 * @param id ID del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/password/{id}")
+	public ResponseEntity<?> getPasswordLogin(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			String password = this.loginService.getPasswordLogin(id);
+			if (password == null) {
+				response = "Usuario no encontrado en getPasswordLogin";
+				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+			}
+			response = password;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (Exception e) {
+			response = "Error en obtener la contraseña: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para obtener el login del usuario
+	 * 
+	 * @param id       ID del usuario
+	 * @param password Contraseña del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/{id}/{password}")
+	public ResponseEntity<?> getUsuario(@PathVariable Long id, @PathVariable String password) {
+		Object response = new Object();
+		try {
+			AuthResponse authResponse = this.loginService.loginUser(id, password);
+			if (authResponse == null || !authResponse.status()) {
+				response = "Usuario no encontrado en getUsuario";
+				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+			}
+			String refreshToken = authResponse.refreshToken();
+			authResponse = new AuthResponse(authResponse.status(), authResponse.message(), authResponse.usuario(),
 					authResponse.accessToken(), null);
+			response = authResponse;
 
 			// Construir la cookie segura
-			ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", newRefreshToken)
+			ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", refreshToken)
 					.httpOnly(true) // No accesible desde JavaScript
 					.secure(true) // Solo por HTTPS
 					.path("/") // Ruta donde será accesible
@@ -282,7 +236,7 @@ public class LoginController {
 					.header("Set-Cookie", refreshTokenCookie.toString())
 					.body(response);
 		} catch (Exception e) {
-			response = "Error en refrescar el AccessToken: " + e.getMessage();
+			response = "Error de login: " + e.getMessage() + "\n" + e.getCause();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
@@ -347,6 +301,52 @@ public class LoginController {
 					.body("Logout exitoso");
 		} catch (Exception e) {
 			return new ResponseEntity<>("Error en logout: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para refrescar el token de acceso
+	 * 
+	 * @param refreshToken Token de refresco
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PostMapping("/refresh")
+	public ResponseEntity<?> refreshAccessToken(
+			@CookieValue(required = false) String refreshToken) {
+		Object response = new Object();
+		try {
+			if (refreshToken == null || refreshToken.isEmpty()) {
+				response = "El refresh-token no puede ser vacio";
+				return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
+			}
+
+			Long idUsuario = this.jwtUtil.getIdUsuario(refreshToken);
+
+			AuthResponse authResponse = this.loginService.refreshAccessToken(idUsuario);
+			if (authResponse == null || !authResponse.status()) {
+				response = "Usuario no encontrado en refreshAccessToken";
+				return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+			}
+			String newRefreshToken = authResponse.refreshToken();
+
+			response = new AuthResponse(authResponse.status(), authResponse.message(), authResponse.usuario(),
+					authResponse.accessToken(), null);
+
+			// Construir la cookie segura
+			ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", newRefreshToken)
+					.httpOnly(true) // No accesible desde JavaScript
+					.secure(true) // Solo por HTTPS
+					.path("/") // Ruta donde será accesible
+					.maxAge(Duration.ofDays(15)) // 15 días
+					.sameSite("None") // Cambia a "None" si trabajas con frontend separado
+					.build();
+
+			return ResponseEntity.ok()
+					.header("Set-Cookie", refreshTokenCookie.toString())
+					.body(response);
+		} catch (Exception e) {
+			response = "Error en refrescar el AccessToken: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
 }

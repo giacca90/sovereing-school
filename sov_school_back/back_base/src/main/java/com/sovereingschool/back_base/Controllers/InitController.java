@@ -20,7 +20,7 @@ public class InitController {
 
     private static final Logger logger = LoggerFactory.getLogger(InitController.class);
 
-    private IInitAppService initAppService;
+    private final IInitAppService initAppService;
 
     /**
      * Constructor de InitController
@@ -29,6 +29,26 @@ public class InitController {
      */
     public InitController(IInitAppService initAppService) {
         this.initAppService = initAppService;
+    }
+
+    /**
+     * Función para obtener el token de inicialización
+     * 
+     * @return ResponseEntity<String> con el resultado de la operación
+     */
+    @GetMapping("/auth")
+    public ResponseEntity<?> auth(@CookieValue(required = false) String refreshToken) {
+        String initToken = this.initAppService.getInitToken();
+        ResponseCookie initTokenCookie = ResponseCookie.from("initToken", initToken)
+                .httpOnly(true) // No accesible desde JavaScript
+                .secure(true) // Solo por HTTPS
+                .path("/") // Ruta donde será accesible
+                .sameSite("None") // Cambia a "None" si trabajas con frontend separado
+                .build();
+
+        return ResponseEntity.ok()
+                .header("Set-Cookie", initTokenCookie.toString())
+                .body("OK");
     }
 
     /**
@@ -57,25 +77,5 @@ public class InitController {
             logger.error("Error en la carga inicial: " + e.getMessage(), e);
             return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
         }
-    }
-
-    /**
-     * Función para obtener el token de inicialización
-     * 
-     * @return ResponseEntity<String> con el resultado de la operación
-     */
-    @GetMapping("/auth")
-    public ResponseEntity<?> auth(@CookieValue(required = false) String refreshToken) {
-        String initToken = this.initAppService.getInitToken();
-        ResponseCookie initTokenCookie = ResponseCookie.from("initToken", initToken)
-                .httpOnly(true) // No accesible desde JavaScript
-                .secure(true) // Solo por HTTPS
-                .path("/") // Ruta donde será accesible
-                .sameSite("None") // Cambia a "None" si trabajas con frontend separado
-                .build();
-
-        return ResponseEntity.ok()
-                .header("Set-Cookie", initTokenCookie.toString())
-                .body("OK");
     }
 }

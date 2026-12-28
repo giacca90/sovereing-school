@@ -73,12 +73,12 @@ public class UsuarioController {
 		return objStream.readObject();
 	}
 
-	private IUsuarioService usuarioService;
-	private JwtUtil jwtUtil;
+	private final IUsuarioService usuarioService;
+	private final JwtUtil jwtUtil;
 
-	private String uploadDir;
+	private final String uploadDir;
 
-	private String backBase;
+	private final String backBase;
 
 	/**
 	 * Constructor de UsuarioController
@@ -99,38 +99,29 @@ public class UsuarioController {
 	}
 
 	/**
-	 * Función para obtener el usuario
+	 * Función para cambiar los cursos del usuario
 	 * 
-	 * @param id ID del usuario
+	 * @param cursosUsuario Objeto CursosUsuario con los datos del usuario
 	 * @return ResponseEntity<Object> con el resultado de la operación
 	 */
-	@GetMapping("/{id}")
-	public ResponseEntity<?> getUsuario(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			Usuario usuario = this.usuarioService.getUsuario(id);
-			response = usuario;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (Exception e) {
-			response = "Error en buscar el usuario: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
+	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
+	@PutMapping("/cursos")
+	public ResponseEntity<?> changeCursosUsuario(@RequestBody CursosUsuario cursosUsuario) {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
-	/**
-	 * Función para obtener el nombre del usuario
-	 * 
-	 * @param id ID del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/nombre/{id}")
-	public ResponseEntity<?> getNombreUsuario(@PathVariable Long id) {
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return new ResponseEntity<>("Error en el token de acceso", HttpStatus.UNAUTHORIZED);
+		}
+		Long idUsuario = (Long) authentication.getDetails();
+		if (idUsuario == null || !idUsuario.equals(cursosUsuario.idUsuario())) {
+			return new ResponseEntity<>("Error en el token de acceso",
+					HttpStatus.UNAUTHORIZED);
+		}
 		Object response = new Object();
+
 		try {
-			String nombre = this.usuarioService.getNombreUsuario(id);
-			response = nombre;
+			this.usuarioService.changeCursosUsuario(cursosUsuario);
+			response = "Cursos actualizados con éxito!!!";
 			return new ResponseEntity<>(response, HttpStatus.OK);
 		} catch (EntityNotFoundException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
@@ -139,67 +130,34 @@ public class UsuarioController {
 		} catch (RuntimeException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
 		} catch (Exception e) {
-			response = "Error en encontrar el nombre del usuario: " + e.getMessage();
+			response = "Error en actualizar los cursos del usuario: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
 
 	/**
-	 * Función para obtener las fotos del usuario
+	 * Función para cambiar el plan del usuario
 	 * 
-	 * @param nombreFoto Nombre de la foto
+	 * @param usuario Objeto Usuario con los datos del usuario
 	 * @return ResponseEntity<Object> con el resultado de la operación
 	 */
-	@GetMapping("/fotos/{nombreFoto}")
-	public ResponseEntity<?> getFotos(@PathVariable String nombreFoto) {
-		Object response = new Object();
+	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
+	@PutMapping("/plan")
+	public ResponseEntity<?> changePlanUsuario(@RequestBody Usuario usuario) {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
-		Path photoPath = Paths.get(uploadDir).resolve(nombreFoto).normalize();
-		File photoFile = photoPath.toFile();
-
-		if (!photoFile.exists() || !photoFile.isFile()) {
-			response = "Foto no encontrada.";
-			return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return new ResponseEntity<>("Error en el token de acceso", HttpStatus.UNAUTHORIZED);
 		}
-
-		// Construir el recurso a partir del archivo
-		FileSystemResource resource = new FileSystemResource(photoFile);
-
-		// Determinar el tipo de contenido
-		String contentType;
-		try {
-			contentType = Files.probeContentType(photoPath);
-		} catch (IOException e) {
-			response = "Error determinando el tipo de contenido." + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		Long idUsuario = (Long) authentication.getDetails();
+		if (idUsuario == null || !idUsuario.equals(usuario.getIdUsuario())) {
+			return new ResponseEntity<>("Error en el token de acceso",
+					HttpStatus.UNAUTHORIZED);
 		}
-
-		// Configurar cache control
-		CacheControl cacheControl = CacheControl.maxAge(30, TimeUnit.DAYS).cachePublic();
-
-		HttpHeaders headers = new HttpHeaders();
-		headers.setCacheControl(cacheControl.getHeaderValue());
-		headers.set("Pragma", "cache");
-		headers.set("Expires", ZonedDateTime.now().plusDays(30).format(DateTimeFormatter.RFC_1123_DATE_TIME));
-		headers.setContentType(
-				contentType != null ? MediaType.parseMediaType(contentType) : MediaType.APPLICATION_OCTET_STREAM);
-		headers.setContentDisposition(ContentDisposition.inline().filename(resource.getFilename()).build());
-		response = resource;
-		return new ResponseEntity<>(response, headers, HttpStatus.OK);
-	}
-
-	/**
-	 * Función para obtener el rol del usuario
-	 * 
-	 * @param id ID del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/roll/{id}")
-	public ResponseEntity<?> getRollUsuario(@PathVariable Long id) {
 		Object response = new Object();
 		try {
-			RoleEnum roll = this.usuarioService.getRollUsuario(id);
-			response = roll;
+			this.usuarioService.changePlanUsuario(usuario);
+			response = "Plan cambiado con éxito!!!";
 			return new ResponseEntity<>(response, HttpStatus.OK);
 		} catch (EntityNotFoundException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
@@ -208,87 +166,7 @@ public class UsuarioController {
 		} catch (RuntimeException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
 		} catch (Exception e) {
-			response = "Error en obtener el roll del usuario: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para obtener el plan del usuario
-	 * 
-	 * @param id ID del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/plan/{id}")
-	public ResponseEntity<?> getPlanUsuario(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			Plan plan = this.usuarioService.getPlanUsuario(id);
-			response = plan;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (IllegalArgumentException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
-		} catch (RuntimeException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (Exception e) {
-			response = "Error en obtener el plan del usuario: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para obtener los cursos del usuario
-	 * 
-	 * @param id ID del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@GetMapping("/cursos/{id}")
-	public ResponseEntity<?> getCursosUsuario(@PathVariable Long id) {
-		Object response = new Object();
-		try {
-			List<Curso> cursos = this.usuarioService.getCursosUsuario(id);
-			response = cursos;
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>("No existe el usuario", HttpStatus.NOT_FOUND);
-		} catch (IllegalArgumentException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
-		} catch (RuntimeException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (Exception e) {
-			response = "Error en obtener los cursos del usuario: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para crear un nuevo usuario
-	 * 
-	 * @param newUsuario Objeto NewUsuario con los datos del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PostMapping("/nuevo")
-	// @PreAuthorize("permitAll()")
-	public ResponseEntity<?> createUsuario(@RequestBody NewUsuario newUsuario) {
-		Object response = new Object();
-		try {
-			this.usuarioService.sendConfirmationEmail(newUsuario);
-			String resp = "Correo enviado con éxito!!!";
-			response = resp;
-			return ResponseEntity.ok()
-					.body(response);
-		} catch (AccessDeniedException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.FORBIDDEN);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (IllegalArgumentException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
-		} catch (RuntimeException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (Exception ex) {
-			response = "Error en crear el nuevo usuario: " + ex.getMessage();
+			response = "Error en cambiar el plan del usuario: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
@@ -342,6 +220,62 @@ public class UsuarioController {
 	}
 
 	/**
+	 * Función para crear un nuevo usuario
+	 * 
+	 * @param newUsuario Objeto NewUsuario con los datos del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PostMapping("/nuevo")
+	// @PreAuthorize("permitAll()")
+	public ResponseEntity<?> createUsuario(@RequestBody NewUsuario newUsuario) {
+		Object response = new Object();
+		try {
+			this.usuarioService.sendConfirmationEmail(newUsuario);
+			String resp = "Correo enviado con éxito!!!";
+			response = resp;
+			return ResponseEntity.ok()
+					.body(response);
+		} catch (AccessDeniedException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.FORBIDDEN);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (IllegalArgumentException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
+		} catch (RuntimeException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (Exception ex) {
+			response = "Error en crear el nuevo usuario: " + ex.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para eliminar el usuario
+	 * 
+	 * @param id ID del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
+	@DeleteMapping("/delete/{id}")
+	public ResponseEntity<?> deleteUsuario(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			String result = this.usuarioService.deleteUsuario(id);
+			response = result;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (IllegalArgumentException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (RuntimeException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (Exception e) {
+			response = "Error en eliminar el usuario: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
 	 * Función para editar el usuario
 	 * 
 	 * @param usuario Objeto Usuario con los datos del usuario
@@ -378,100 +312,140 @@ public class UsuarioController {
 	}
 
 	/**
-	 * Función para cambiar el plan del usuario
+	 * Función para obtener todos los usuarios
 	 * 
-	 * @param usuario Objeto Usuario con los datos del usuario
 	 * @return ResponseEntity<Object> con el resultado de la operación
 	 */
-	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
-	@PutMapping("/plan")
-	public ResponseEntity<?> changePlanUsuario(@RequestBody Usuario usuario) {
-		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-
-		if (authentication == null || !authentication.isAuthenticated()) {
-			return new ResponseEntity<>("Error en el token de acceso", HttpStatus.UNAUTHORIZED);
-		}
-		Long idUsuario = (Long) authentication.getDetails();
-		if (idUsuario == null || !idUsuario.equals(usuario.getIdUsuario())) {
-			return new ResponseEntity<>("Error en el token de acceso",
-					HttpStatus.UNAUTHORIZED);
-		}
+	@PreAuthorize("hasAnyRole('ADMIN')")
+	@GetMapping("/getAll")
+	public ResponseEntity<?> getAllUsuarios() {
 		Object response = new Object();
 		try {
-			this.usuarioService.changePlanUsuario(usuario);
-			response = "Plan cambiado con éxito!!!";
+			response = this.usuarioService.getAllUsuarios();
 			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (IllegalArgumentException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
 		} catch (RuntimeException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
 		} catch (Exception e) {
-			response = "Error en cambiar el plan del usuario: " + e.getMessage();
+			response = "Error en obtener todos los usuarios: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
 
 	/**
-	 * Función para cambiar los cursos del usuario
-	 * 
-	 * @param cursosUsuario Objeto CursosUsuario con los datos del usuario
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
-	@PutMapping("/cursos")
-	public ResponseEntity<?> changeCursosUsuario(@RequestBody CursosUsuario cursosUsuario) {
-		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-
-		if (authentication == null || !authentication.isAuthenticated()) {
-			return new ResponseEntity<>("Error en el token de acceso", HttpStatus.UNAUTHORIZED);
-		}
-		Long idUsuario = (Long) authentication.getDetails();
-		if (idUsuario == null || !idUsuario.equals(cursosUsuario.idUsuario())) {
-			return new ResponseEntity<>("Error en el token de acceso",
-					HttpStatus.UNAUTHORIZED);
-		}
-		Object response = new Object();
-
-		try {
-			this.usuarioService.changeCursosUsuario(cursosUsuario);
-			response = "Cursos actualizados con éxito!!!";
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
-		} catch (IllegalArgumentException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
-		} catch (RuntimeException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (Exception e) {
-			response = "Error en actualizar los cursos del usuario: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
-	}
-
-	/**
-	 * Función para eliminar el usuario
+	 * Función para obtener los cursos del usuario
 	 * 
 	 * @param id ID del usuario
 	 * @return ResponseEntity<Object> con el resultado de la operación
 	 */
-	@PreAuthorize("hasAnyRole('USER', 'PROF', 'ADMIN')")
-	@DeleteMapping("/delete/{id}")
-	public ResponseEntity<?> deleteUsuario(@PathVariable Long id) {
+	@GetMapping("/cursos/{id}")
+	public ResponseEntity<?> getCursosUsuario(@PathVariable Long id) {
 		Object response = new Object();
 		try {
-			String result = this.usuarioService.deleteUsuario(id);
-			response = result;
+			List<Curso> cursos = this.usuarioService.getCursosUsuario(id);
+			response = cursos;
 			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>("No existe el usuario", HttpStatus.NOT_FOUND);
 		} catch (IllegalArgumentException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
-		} catch (EntityNotFoundException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
 		} catch (RuntimeException e) {
 			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
 		} catch (Exception e) {
-			response = "Error en eliminar el usuario: " + e.getMessage();
+			response = "Error en obtener los cursos del usuario: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para obtener las fotos del usuario
+	 * 
+	 * @param nombreFoto Nombre de la foto
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/fotos/{nombreFoto}")
+	public ResponseEntity<?> getFotos(@PathVariable String nombreFoto) {
+		Object response = new Object();
+
+		Path photoPath = Paths.get(uploadDir).resolve(nombreFoto).normalize();
+		File photoFile = photoPath.toFile();
+
+		if (!photoFile.exists() || !photoFile.isFile()) {
+			response = "Foto no encontrada.";
+			return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+		}
+
+		// Construir el recurso a partir del archivo
+		FileSystemResource resource = new FileSystemResource(photoFile);
+
+		// Determinar el tipo de contenido
+		String contentType;
+		try {
+			contentType = Files.probeContentType(photoPath);
+		} catch (IOException e) {
+			response = "Error determinando el tipo de contenido." + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+
+		// Configurar cache control
+		CacheControl cacheControl = CacheControl.maxAge(30, TimeUnit.DAYS).cachePublic();
+
+		HttpHeaders headers = new HttpHeaders();
+		headers.setCacheControl(cacheControl.getHeaderValue());
+		headers.set("Pragma", "cache");
+		headers.set("Expires", ZonedDateTime.now().plusDays(30).format(DateTimeFormatter.RFC_1123_DATE_TIME));
+		headers.setContentType(
+				contentType != null ? MediaType.parseMediaType(contentType) : MediaType.APPLICATION_OCTET_STREAM);
+		headers.setContentDisposition(ContentDisposition.inline().filename(resource.getFilename()).build());
+		response = resource;
+		return new ResponseEntity<>(response, headers, HttpStatus.OK);
+	}
+
+	/**
+	 * Función para obtener el nombre del usuario
+	 * 
+	 * @param id ID del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/nombre/{id}")
+	public ResponseEntity<?> getNombreUsuario(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			String nombre = this.usuarioService.getNombreUsuario(id);
+			response = nombre;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (IllegalArgumentException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
+		} catch (RuntimeException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (Exception e) {
+			response = "Error en encontrar el nombre del usuario: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para obtener el plan del usuario
+	 * 
+	 * @param id ID del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/plan/{id}")
+	public ResponseEntity<?> getPlanUsuario(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			Plan plan = this.usuarioService.getPlanUsuario(id);
+			response = plan;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (IllegalArgumentException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
+		} catch (RuntimeException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (Exception e) {
+			response = "Error en obtener el plan del usuario: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
@@ -489,6 +463,52 @@ public class UsuarioController {
 			return new ResponseEntity<>(response, HttpStatus.OK);
 		} catch (Exception e) {
 			response = "Error en obtener los profesores: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para obtener el rol del usuario
+	 * 
+	 * @param id ID del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/roll/{id}")
+	public ResponseEntity<?> getRollUsuario(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			RoleEnum roll = this.usuarioService.getRollUsuario(id);
+			response = roll;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (IllegalArgumentException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
+		} catch (RuntimeException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		} catch (Exception e) {
+			response = "Error en obtener el roll del usuario: " + e.getMessage();
+			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Función para obtener el usuario
+	 * 
+	 * @param id ID del usuario
+	 * @return ResponseEntity<Object> con el resultado de la operación
+	 */
+	@GetMapping("/{id}")
+	public ResponseEntity<?> getUsuario(@PathVariable Long id) {
+		Object response = new Object();
+		try {
+			Usuario usuario = this.usuarioService.getUsuario(id);
+			response = usuario;
+			return new ResponseEntity<>(response, HttpStatus.OK);
+		} catch (EntityNotFoundException e) {
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.NOT_FOUND);
+		} catch (Exception e) {
+			response = "Error en buscar el usuario: " + e.getMessage();
 			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
 		}
 	}
@@ -554,25 +574,5 @@ public class UsuarioController {
 		}
 		response = fileNames;
 		return new ResponseEntity<>(response, HttpStatus.OK);
-	}
-
-	/**
-	 * Función para obtener todos los usuarios
-	 * 
-	 * @return ResponseEntity<Object> con el resultado de la operación
-	 */
-	@PreAuthorize("hasAnyRole('ADMIN')")
-	@GetMapping("/getAll")
-	public ResponseEntity<?> getAllUsuarios() {
-		Object response = new Object();
-		try {
-			response = this.usuarioService.getAllUsuarios();
-			return new ResponseEntity<>(response, HttpStatus.OK);
-		} catch (RuntimeException e) {
-			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
-		} catch (Exception e) {
-			response = "Error en obtener todos los usuarios: " + e.getMessage();
-			return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
-		}
 	}
 }

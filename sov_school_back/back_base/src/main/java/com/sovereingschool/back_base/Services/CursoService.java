@@ -781,7 +781,6 @@ public class CursoService implements ICursoService {
      * @param clase Clase a eliminar el streaming
      * @throws InternalComunicationException
      * 
-     *                                       TODO: Cambiar por Redis Stream
      */
     protected void deleteClaseStreamHtml(Clase clase) throws InternalComunicationException {
         try {

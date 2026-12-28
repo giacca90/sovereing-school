@@ -11,9 +11,11 @@
 			@for (usr of this.usuariosSel(); track usr.idUsuario) {
 				<div (click)="mostrarUsuario(usr.idUsuario)" (keydown.enter)="mostrarUsuario(usr.idUsuario)" class="m-2 flex cursor-pointer items-center rounded-lg border border-black p-2 dark:border-gray-400">
 					<p>{{ usr.idUsuario }}</p>
-					<div class="ml-4 h-8 w-8">
-						<img [src]="usr.fotoUsuario[0]" class="h-full w-full" alt="" />
-					</div>
+					@if (usr.fotoUsuario[0]) {
+						<div class="ml-4 h-8 w-8">
+							<img [src]="usr.fotoUsuario[0]" class="h-full w-full" alt="" />
+						</div>
+					}
 					<div class="flex grow items-center text-center">
 						<p class="m-2">{{ usr.nombreUsuario }}</p>
 						<p class="m-2">Rol: {{ usr.rollUsuario }}</p>
@@ -34,9 +36,11 @@
 								<p class="m-2">Rol: {{ usr.rollUsuario }}</p>
 								<div class="flex">
 									@for (foto of usr.fotoUsuario; track foto) {
-										<div class="h-auto w-1/2 border border-black dark:border-gray-400">
-											<img [src]="foto" class="h-full w-full" alt="" />
-										</div>
+										@if (foto) {
+											<div class="h-auto w-1/2 border border-black dark:border-gray-400">
+												<img [src]="foto" class="h-full w-full" alt="" />
+											</div>
+										}
 									}
 								</div>
 							</div>
@@ -69,9 +73,11 @@
 			@for (curs of this.cursosSel(); track curs.idCurso) {
 				<div (click)="mostrarCurso(curs.idCurso)" (keydown.enter)="mostrarCurso(curs.idCurso)" class="m-2 flex cursor-pointer items-center rounded-lg border border-black p-2 dark:border-gray-400">
 					<p>{{ curs.idCurso }}</p>
-					<div class="ml-4 h-8 w-8">
-						<img [src]="curs.imagenCurso" class="h-full w-full" alt="" />
-					</div>
+					@if (curs.imagenCurso) {
+						<div class="ml-4 h-8 w-8">
+							<img [src]="curs.imagenCurso" class="h-full w-full" alt="" />
+						</div>
+					}
 					<div class="flex grow items-center text-center">
 						<p class="m-2">{{ curs.nombreCurso }}</p>
 						<p class="m-2">Profes:</p>
@@ -105,9 +111,11 @@
 			@for (chat of this.chatsSel(); track chat.mensajes) {
 				<div (click)="mostrarChat(chat.idCurso)" (keydown.enter)="mostrarChat(chat.idCurso)" class="m-2 flex cursor-pointer items-center rounded-lg border border-black p-2 dark:border-gray-400">
 					<p>{{ chat.idCurso }}</p>
-					<div class="ml-4 h-8 w-8">
-						<img [src]="chat.fotoCurso" class="h-full w-full" alt="" />
-					</div>
+					@if (chat.fotoCurso) {
+						<div class="ml-4 h-8 w-8">
+							<img [src]="chat.fotoCurso" class="h-full w-full" alt="" />
+						</div>
+					}
 					<div class="flex grow items-center text-center">
 						<p class="m-2">{{ chat.nombreCurso }}</p>
 						<p class="m-2">Clases: {{ chat.clases.length }}</p>

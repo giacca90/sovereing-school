@@ -15,7 +15,9 @@
 						<div class="m-3 flex items-center justify-between">
 							@for (profe of curso.profesoresCurso; track profe) {
 								<span class="font-bold">Por: {{ getProfessorName(profe) }}</span>
-								<img [src]="getProfessorPhoto(profe)" alt="logo" class="h-12 w-12 object-contain" loading="lazy" />
+								@if (getProfessorPhoto(profe)) {
+									<img [src]="getProfessorPhoto(profe)" alt="logo" class="h-12 w-12 object-contain" loading="lazy" />
+								}
 							}
 						</div>
 

@@ -1,5 +1,7 @@
 <div class="flex grow flex-col overflow-auto dark:text-gray-500">
-	<img class="absolute -z-50 h-full w-full object-cover object-center opacity-20" [src]="this.chat()?.fotoCurso" alt="curso" />
+	@if (this.chat()?.fotoCurso) {
+		<img class="absolute -z-50 h-full w-full object-cover object-center opacity-20" [src]="this.chat()?.fotoCurso" alt="curso" />
+	}
 	@if (this.chat() === null) {
 		<h3>CARGANDO...</h3>
 	} @else {
@@ -26,8 +28,9 @@
 											{{ mex.nombreUsuario }}
 										</span>
 									</p>
-
-									<img class="h-7 w-7" src="{{ mex.fotoUsuario }}" alt="usuario" />
+									@if (mex.fotoUsuario) {
+										<img class="h-7 w-7" src="{{ mex.fotoUsuario }}" alt="usuario" />
+									}
 								</div>
 								@if (mex.respuesta) {
 									<div class="flex">
@@ -35,7 +38,9 @@
 											En respuesta a:
 											<span [style]="getColorRango(mex.respuesta.rangoUsuario ?? 0)"> {{ mex.respuesta.nombreUsuario }} </span>
 										</p>
-										<img class="h-7 w-7" src="{{ mex.respuesta.fotoUsuario }}" alt="usuario" />
+										@if (mex.respuesta.fotoUsuario) {
+											<img class="h-7 w-7" src="{{ mex.respuesta.fotoUsuario }}" alt="usuario" />
+										}
 									</div>
 									<p class="text-gray-500">{{ mex.respuesta.mensaje }}</p>
 								}
@@ -61,7 +66,9 @@
 											{{ respuestaClase()!.nombreUsuario }}
 										</span>
 									</p>
-									<img class="h-7 w-7" src="{{ respuestaClase()!.fotoUsuario }}" alt="usuario" />
+									@if (respuestaClase()!.fotoUsuario) {
+										<img class="h-7 w-7" src="{{ respuestaClase()!.fotoUsuario }}" alt="usuario" />
+									}
 								</div>
 								<svg (click)="this.respuesta.set(null); this.respuestaClase.set(null)" (keydown.enter)="this.respuesta.set(null); this.respuestaClase.set(null)" class="h-6 w-6 cursor-pointer dark:text-white" width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
 									<path d="M20.7457 3.32851C20.3552 2.93798 19.722 2.93798 19.3315 3.32851L12.0371 10.6229L4.74275 3.32851C4.35223 2.93798 3.71906 2.93798 3.32854 3.32851C2.93801 3.71903 2.93801 4.3522 3.32854 4.74272L10.6229 12.0371L3.32856 19.3314C2.93803 19.722 2.93803 20.3551 3.32856 20.7457C3.71908 21.1362 4.35225 21.1362 4.74277 20.7457L12.0371 13.4513L19.3315 20.7457C19.722 21.1362 20.3552 21.1362 20.7457 20.7457C21.1362 20.3551 21.1362 19.722 20.7457 19.3315L13.4513 12.0371L20.7457 4.74272C21.1362 4.3522 21.1362 3.71903 20.7457 3.32851Z" fill="currentColor" />
@@ -98,7 +105,9 @@
 								{{ mensaje.nombreUsuario }}
 							</span>
 						</p>
-						<img class="h-7 w-7" src="{{ mensaje.fotoUsuario }}" alt="usuario" />
+						@if (mensaje.fotoUsuario) {
+							<img class="h-7 w-7" src="{{ mensaje.fotoUsuario }}" alt="usuario" />
+						}
 					</div>
 					@if (mensaje.respuesta) {
 						<div class="flex">
@@ -108,7 +117,9 @@
 									{{ mensaje.respuesta.nombreUsuario }}
 								</span>
 							</p>
-							<img class="h-7 w-7" src="{{ mensaje.respuesta.fotoUsuario }}" alt="usuario" />
+							@if (mensaje.respuesta.fotoUsuario) {
+								<img class="h-7 w-7" src="{{ mensaje.respuesta.fotoUsuario }}" alt="usuario" />
+							}
 						</div>
 						<p class="text-gray-500">{{ mensaje.respuesta.mensaje }}</p>
 					}
@@ -128,7 +139,9 @@
 								{{ respuesta()!.nombreUsuario }}
 							</span>
 						</p>
-						<img class="h-7 w-7" src="{{ respuesta()!.fotoUsuario }}" alt="usuario" />
+						@if (respuesta()!.fotoUsuario) {
+							<img class="h-7 w-7" src="{{ respuesta()!.fotoUsuario }}" alt="usuario" />
+						}
 					</div>
 					<svg (click)="this.respuesta.set(null)" (keydown.enter)="this.respuesta.set(null)" class="h-6 w-6 cursor-pointer dark:text-white" width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
 						<path d="M20.7457 3.32851C20.3552 2.93798 19.722 2.93798 19.3315 3.32851L12.0371 10.6229L4.74275 3.32851C4.35223 2.93798 3.71906 2.93798 3.32854 3.32851C2.93801 3.71903 2.93801 4.3522 3.32854 4.74272L10.6229 12.0371L3.32856 19.3314C2.93803 19.722 2.93803 20.3551 3.32856 20.7457C3.71908 21.1362 4.35225 21.1362 4.74277 20.7457L12.0371 13.4513L19.3315 20.7457C19.722 21.1362 20.3552 21.1362 20.7457 20.7457C21.1362 20.3551 21.1362 19.722 20.7457 19.3315L13.4513 12.0371L20.7457 4.74272C21.1362 4.3522 21.1362 3.71903 20.7457 3.32851Z" fill="currentColor" />

@@ -1,8 +1,8 @@
 package com.sovereingschool.back_base.Controllers;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -41,8 +41,8 @@ import jakarta.persistence.EntityNotFoundException;
 @RequestMapping("/cursos")
 @PreAuthorize("hasAnyRole('GUEST', 'USER', 'PROF', 'ADMIN')")
 public class CursoController {
-	private ICursoService cursoService;
-	private CursoUtil cursoUtil;
+	private final ICursoService cursoService;
+	private final CursoUtil cursoUtil;
 
 	/**
 	 * Constructor de CursoController
@@ -233,7 +233,7 @@ public class CursoController {
 	public ResponseEntity<?> getFechaCreacionCurso(@PathVariable Long id) {
 		Object response = new Object();
 		try {
-			Date fecha = this.cursoService.getFechaCreacionCurso(id);
+			Instant fecha = this.cursoService.getFechaCreacionCurso(id).toInstant();
 			response = fecha;
 			return new ResponseEntity<>(response, HttpStatus.OK);
 		} catch (EntityNotFoundException ex) {
