@@ -18,8 +18,8 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @EnableWebSocketMessageBroker
 public class WebsocketConfiguration implements WebSocketMessageBrokerConfigurer, DisposableBean {
 
-    private WebSocketAuthInterceptor authInterceptor;
-    private WebSocketAuthHandshakeInterceptor handshakeInterceptor;
+    private final WebSocketAuthInterceptor authInterceptor;
+    private final WebSocketAuthHandshakeInterceptor handshakeInterceptor;
 
     private final ScheduledExecutorService pingScheduler = Executors.newScheduledThreadPool(1);
 
@@ -30,27 +30,15 @@ public class WebsocketConfiguration implements WebSocketMessageBrokerConfigurer,
     }
 
     @Override
-    public void configureMessageBroker(MessageBrokerRegistry config) {
-        config.enableSimpleBroker("/init_chat");
-        config.setApplicationDestinationPrefixes("/app");
-        config.setUserDestinationPrefix("/user");
-    }
-
-    @Override
-    public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/chat-socket")
-                .setAllowedOriginPatterns("*")
-                .addInterceptors(handshakeInterceptor); // Aquí se agrega el HandshakeInterceptor
-    }
-
-    @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(securityContextChannelInterceptor(), authInterceptor);
     }
 
-    @Bean
-    public SecurityContextChannelInterceptor securityContextChannelInterceptor() {
-        return new SecurityContextChannelInterceptor();
+    @Override
+    public void configureMessageBroker(MessageBrokerRegistry config) {
+        config.enableSimpleBroker("/init_chat");
+        config.setApplicationDestinationPrefixes("/app");
+        config.setUserDestinationPrefix("/user");
     }
 
     @Override
@@ -64,5 +52,17 @@ public class WebsocketConfiguration implements WebSocketMessageBrokerConfigurer,
             pingScheduler.shutdownNow();
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Override
+    public void registerStompEndpoints(StompEndpointRegistry registry) {
+        registry.addEndpoint("/chat-socket")
+                .setAllowedOriginPatterns("*")
+                .addInterceptors(handshakeInterceptor); // Aquí se agrega el HandshakeInterceptor
+    }
+
+    @Bean
+    public SecurityContextChannelInterceptor securityContextChannelInterceptor() {
+        return new SecurityContextChannelInterceptor();
     }
 }

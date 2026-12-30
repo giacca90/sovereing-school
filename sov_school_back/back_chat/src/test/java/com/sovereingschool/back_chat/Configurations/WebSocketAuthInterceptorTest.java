@@ -11,14 +11,13 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 
 import com.sovereingschool.back_common.Utils.JwtUtil;
@@ -26,16 +25,13 @@ import com.sovereingschool.back_common.Utils.JwtUtil;
 class WebSocketAuthInterceptorTest {
 
     private JwtUtil jwtUtil;
-    private ObjectProvider<SimpMessagingTemplate> messagingTemplateProvider;
     private WebSocketAuthInterceptor interceptor;
     private MessageChannel channel;
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
         jwtUtil = mock(JwtUtil.class);
-        messagingTemplateProvider = mock(ObjectProvider.class);
-        interceptor = new WebSocketAuthInterceptor(jwtUtil, messagingTemplateProvider);
+        interceptor = new WebSocketAuthInterceptor(jwtUtil);
         channel = mock(MessageChannel.class);
     }
 
@@ -70,5 +66,22 @@ class WebSocketAuthInterceptorTest {
         assertThrows(MessagingException.class, () -> {
             interceptor.preSend(message, channel);
         });
+    }
+
+    @Test
+    void preSend_ConnectWithInvalidToken_ThrowsRefreshableMessagingException() {
+        String token = "expiredToken";
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
+        Map<String, Object> sessionAttributes = new HashMap<>();
+        sessionAttributes.put("token", token);
+        accessor.setSessionAttributes(sessionAttributes);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        when(jwtUtil.getIdUsuario(token)).thenThrow(new BadCredentialsException("Token expirado"));
+
+        MessagingException exception = assertThrows(
+                MessagingException.class,
+                () -> interceptor.preSend(message, channel));
+
+        assertEquals("Token inválido: Token expirado", exception.getMessage());
     }
 }

@@ -1,6 +1,6 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
-import { Inject, Injectable, PLATFORM_ID } from '@angular/core';
+import { DestroyRef, inject, Inject, Injectable, PLATFORM_ID } from '@angular/core';
 import { Client, StompSubscription } from '@stomp/stompjs';
 import { BehaviorSubject, catchError, map, Observable, of, Subject, switchMap, takeUntil, timer } from 'rxjs';
 import { CursoChat } from '../models/CursoChat';
@@ -25,64 +25,78 @@ export class ChatService {
 
 	private currentSubscription: StompSubscription | null = null; // Asegúrate de tener esta referencia
 
+	private isRefreshingToken = false;
+	private readonly destroyRef = inject(DestroyRef);
+
 	constructor(
 		private readonly loginService: LoginService,
 		@Inject(PLATFORM_ID) private readonly platformId: object,
 		private readonly http: HttpClient,
 	) {
 		if (isPlatformBrowser(this.platformId)) {
-			this.client.onWebSocketError = (error) => {
-				console.error('Error con WebSocket', error.message);
-			};
+			this.configureAndActivateClient();
 
-			this.client.onStompError = (frame) => {
-				const message = frame.headers['message'];
-				if (message?.includes('Token inválido')) {
-					this.loginService.refreshToken().subscribe({
-						next: (token: string | null) => {
-							if (token) {
-								// Actualiza el localStorage y jwtToken
-								localStorage.setItem('Token', token);
-								this.jwtToken = token;
-
-								// Desactiva el cliente STOMP anterior antes de crear uno nuevo
-								if (this.client) {
-									this.client.deactivate(); // Desactiva el cliente STOMP actual
-								}
-
-								// Crea un nuevo cliente STOMP con el nuevo token
-								this.client = new Client({
-									brokerURL: this.urlWss + '?token=' + this.jwtToken,
-									reconnectDelay: 1000, // Esperar entre intentos de reconexión
-									onConnect: (frame) => {
-										this.initUsuario();
-									},
-									onDisconnect: () => {
-										console.log('Cliente STOMP desconectado');
-									},
-								});
-
-								// Activar el nuevo cliente STOMP
-								this.client.activate();
-							} else {
-								console.error('No se pudo refrescar el token');
-							}
-						},
-						error: (error: HttpErrorResponse) => {
-							console.error('Error al refrescar el token: ' + error.message);
-							this.loginService.logout();
-						},
-					});
-				}
-			};
-
-			this.client.onConnect = (frame) => {
-				this.initUsuario();
-			};
-
-			// Activa el WebSocket
-			this.client.activate();
+			this.destroyRef.onDestroy(() => {
+				void this.client?.deactivate();
+			});
 		}
+	}
+
+	private configureAndActivateClient(): void {
+		console.log('configureAndActivateClient');
+		this.jwtToken = localStorage.getItem('Token') ?? '';
+
+		this.client = new Client({
+			brokerURL: `${this.urlWss}?token=${encodeURIComponent(this.jwtToken)}`,
+			reconnectDelay: 2000,
+			onConnect: () => {
+				this.isRefreshingToken = false;
+				this.initUsuario();
+			},
+			onDisconnect: () => {
+				console.log('Cliente STOMP desconectado');
+			},
+			onWebSocketError: (error) => {
+				console.error('Error con WebSocket', error.message);
+			},
+			onStompError: (frame) => {
+				this.handleStompError(frame);
+			},
+		});
+
+		this.client.activate();
+	}
+
+	private handleStompError(frame: { headers?: Record<string, string> }): void {
+		const message = frame.headers?.['message'] ?? '';
+		if (!message.includes('Token inválido') || this.isRefreshingToken) {
+			return;
+		}
+
+		this.isRefreshingToken = true;
+		const previousClient = this.client;
+		// Evita que el cliente viejo siga reintentando con el token caducado
+		previousClient.reconnectDelay = 0;
+		void previousClient.deactivate();
+
+		this.loginService.refreshToken().subscribe({
+			next: (token: string | null) => {
+				if (!token) {
+					this.isRefreshingToken = false;
+					console.error('No se pudo refrescar el token');
+					return;
+				}
+
+				localStorage.setItem('Token', token);
+				this.jwtToken = token;
+				this.configureAndActivateClient();
+			},
+			error: (error: HttpErrorResponse) => {
+				this.isRefreshingToken = false;
+				console.error('Error al refrescar el token: ' + error.message);
+				this.loginService.logout();
+			},
+		});
 	}
 
 	/**
@@ -114,8 +128,10 @@ export class ChatService {
 	 * @returns {Observable<InitChatUsuario | null>} Observable con la información inicial del chat.
 	 */
 	private initUsuario(): Observable<InitChatUsuario | null> {
+		console.log('initUsuario');
 		// Suscríbete a las respuestas del backend
 		this.client.subscribe('/user/init_chat/result', (response) => {
+			console.log('response: ' + response);
 			if (response.body.startsWith('Token inválido')) {
 				this.loginService.refreshToken().subscribe({
 					next: (token: string | null) => {
@@ -146,7 +162,7 @@ export class ChatService {
 				});
 			} else {
 				const init: InitChatUsuario = JSON.parse(response.body) as InitChatUsuario;
-
+				console.log('LOG: ' + init);
 				// Emitir el valor recibido a través del subject
 				this.initSubject.next(init);
 			}

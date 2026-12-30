@@ -36,6 +36,8 @@ export class HomeChatComponent {
 						if (init?.mensajes && init.cursos && init.idUsuario === this.loginService.usuario()?.idUsuario) {
 							this.chats.set(init.mensajes);
 							this.cursos.set(init.cursos);
+						} else {
+							console.log('error: ' + init);
 						}
 						this.cargando.set(false);
 					},
@@ -56,7 +58,15 @@ export class HomeChatComponent {
 	 * @param {MensajeChat} mensaje Mensaje seleccionado.
 	 */
 	navegaMensaje(mensaje: MensajeChat): void {
-		this.router.navigate(['/chat/', mensaje.idCurso?.toString(), mensaje.idMensaje]);
+		this.chats.update((mensajes) => mensajes.filter((item) => item.idMensaje !== mensaje.idMensaje));
+
+		if (mensaje.idCurso != null) {
+			const segments: (string | number)[] = ['/chat', mensaje.idCurso];
+			if (mensaje.idMensaje) {
+				segments.push(mensaje.idMensaje);
+			}
+			this.router.navigate(segments);
+		}
 	}
 
 	/**

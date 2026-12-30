@@ -1,4 +1,4 @@
-import { afterNextRender, Component, ElementRef, model, OnDestroy, signal, viewChild, viewChildren } from '@angular/core';
+import { afterNextRender, Component, effect, ElementRef, model, OnDestroy, signal, viewChild, viewChildren } from '@angular/core';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { CursoChat } from '../../../models/CursoChat';
@@ -40,6 +40,21 @@ export class ChatComponent implements OnDestroy {
 		private readonly route: ActivatedRoute,
 		private readonly router: Router,
 	) {
+		effect(() => {
+			if (this.respuesta()) {
+				this.scrollToInput(this.mexInput().nativeElement);
+				return;
+			}
+
+			if (this.respuestaClase()) {
+				const claseId = this.claseAbiertaId();
+				const input = claseId === null ? undefined : this.mexcInputs().find((el) => el.nativeElement.id === 'mexc-' + claseId);
+				if (input) {
+					this.scrollToInput(input.nativeElement);
+				}
+			}
+		});
+
 		if (!this.idCurso()) {
 			this.route.paramMap.subscribe((params) => {
 				this.idCurso.set(params.get('idCurso') as number | null);
@@ -138,6 +153,20 @@ export class ChatComponent implements OnDestroy {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Desplaza la vista hasta un campo de texto y le asigna el foco.
+	 *
+	 * @param input Campo de texto de destino.
+	 * @returns No devuelve ningún valor.
+	 * @example this.scrollToInput(input);
+	 */
+	private scrollToInput(input: HTMLInputElement): void {
+		requestAnimationFrame(() => {
+			input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			input.focus({ preventScroll: true });
+		});
 	}
 
 	/**

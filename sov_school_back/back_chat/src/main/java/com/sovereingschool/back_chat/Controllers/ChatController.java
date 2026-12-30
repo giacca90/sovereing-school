@@ -224,15 +224,16 @@ public class ChatController {
      */
     @MessageMapping("/curso")
     public void getCursoChat(String message) {
+        final String INIT = "/init_chat/";
         Long idCurso = Long.parseLong(message);
         try {
             CursoChatDTO cursoChat = cursoChatService.getCursoChat(idCurso);
-            messagingTemplate.convertAndSend("/init_chat/" + idCurso, cursoChat);
+            messagingTemplate.convertAndSend(INIT + idCurso, cursoChat);
         } catch (EntityNotFoundException e) {
-            messagingTemplate.convertAndSend("/init_chat/" + idCurso, e.getMessage());
+            messagingTemplate.convertAndSend(INIT + idCurso, e.getMessage());
         } catch (Exception e) {
             logger.error("Error en obtener el chat del curso: {}", e.getMessage());
-            messagingTemplate.convertAndSend("/init_chat/" + idCurso,
+            messagingTemplate.convertAndSend(INIT + idCurso,
                     "Error en obtener el chat del curso: " + e.getMessage());
         }
     }

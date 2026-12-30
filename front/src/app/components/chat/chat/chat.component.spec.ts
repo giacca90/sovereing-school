@@ -121,6 +121,42 @@ describe('ChatComponent', () => {
 		expect(component.claseAbiertaId()).toBeNull();
 	});
 
+	it('should scroll to the corresponding input when starting a reply', () => {
+		spyOn(window, 'requestAnimationFrame').and.callFake((callback: FrameRequestCallback) => {
+			callback(0);
+			return 0;
+		});
+
+		const mainInput = fixture.nativeElement.querySelector('#mex') as HTMLInputElement;
+		spyOn(mainInput, 'scrollIntoView');
+		spyOn(mainInput, 'focus');
+
+		component.respuesta.set({ idMensaje: 'm1' } as MensajeChat);
+		fixture.detectChanges();
+
+		expect(mainInput.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+		expect(mainInput.focus).toHaveBeenCalledWith({ preventScroll: true });
+
+		component.respuesta.set(null);
+		component.chat.set({
+			idCurso: 5,
+			clases: [{ idClase: 10, mensajes: [{ idMensaje: 'mc1' }] }],
+			mensajes: [],
+		} as unknown as CursoChat);
+		component.abreChatClase(10);
+		fixture.detectChanges();
+
+		const classInput = fixture.nativeElement.querySelector('#mexc-10') as HTMLInputElement;
+		spyOn(classInput, 'scrollIntoView');
+		spyOn(classInput, 'focus');
+
+		component.respuestaClase.set({ idMensaje: 'mc1' } as MensajeChat);
+		fixture.detectChanges();
+
+		expect(classInput.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+		expect(classInput.focus).toHaveBeenCalledWith({ preventScroll: true });
+	});
+
 	it('should create pregunta and set placeholder', () => {
 		const mockInput = document.createElement('input');
 		mockInput.id = 'mexc-10';
