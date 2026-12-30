@@ -1,14 +1,14 @@
 <div class="flex grow flex-col overflow-auto dark:text-gray-500">
-	@if (this.chat()?.fotoCurso) {
-		<img class="absolute -z-50 h-full w-full object-cover object-center opacity-20" [src]="this.chat()?.fotoCurso" alt="curso" />
+	@if (chat()?.fotoCurso) {
+		<img class="absolute -z-50 h-full w-full object-cover object-center opacity-20" [src]="chat()?.fotoCurso" alt="curso" />
 	}
-	@if (this.chat() === null) {
+	@if (chat() === null) {
 		<h3>CARGANDO...</h3>
 	} @else {
-		<h3 class="text-center font-bold text-green-700">{{ this.chat()!.nombreCurso }} (CHAT)</h3>
+		<h3 class="text-center font-bold text-green-700">{{ chat()!.nombreCurso }} (CHAT)</h3>
 		<div class="m-2 flex flex-col rounded-lg border border-black p-2 dark:border-gray-400">
-			@for (clase of this.chat()!.clases; track clase.idClase) {
-				<button class="m-2 flex cursor-pointer rounded-lg border border-black p-2 dark:border-gray-400" (click)="abreChatClase(clase.idClase)">
+			@for (clase of chat()!.clases; track clase.idClase) {
+				<button type="button" class="m-2 flex cursor-pointer rounded-lg border border-black p-2 dark:border-gray-400" (click)="abreChatClase(clase.idClase)">
 					<p class="grow">{{ clase.nombreClase }}</p>
 					<svg [class.rotate-180]="claseAbiertaId() === clase.idClase" class="arrow h-6 w-6 transition-transform duration-300 ease-in-out dark:text-white" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
 						<path d="M8 8.1716L3.4142 3.5858L0.5858 6.4142L8 13.8284L15.4142 6.4142L12.5858 3.5858L8 8.1716Z" fill="currentColor" />
@@ -29,20 +29,20 @@
 										</span>
 									</p>
 									@if (mex.fotoUsuario) {
-										<img class="h-7 w-7" src="{{ mex.fotoUsuario }}" alt="usuario" />
+										<img class="h-7 w-7" [src]="mex.fotoUsuario" alt="usuario" />
 									}
 								</div>
 								@if (mex.respuesta) {
 									<div class="flex">
 										<p class="text-gray-500">
 											En respuesta a:
-											<span [style]="getColorRango(mex.respuesta.rangoUsuario ?? 0)"> {{ mex.respuesta.nombreUsuario }} </span>
+											<span [style]="getColorRango(mex.respuesta.rangoUsuario ?? 0)">{{ mex.respuesta.nombreUsuario }}</span>
 										</p>
 										@if (mex.respuesta.fotoUsuario) {
-											<img class="h-7 w-7" src="{{ mex.respuesta.fotoUsuario }}" alt="usuario" />
+											<img class="h-7 w-7" [src]="mex.respuesta.fotoUsuario" alt="usuario" />
 										}
 									</div>
-									<p class="text-gray-500">{{ mex.respuesta.mensaje }}</p>
+									<div class="md-chat text-gray-500" [innerHTML]="mex.respuesta.mensaje | markdown"></div>
 								}
 								@if (mex.pregunta && mex.idCurso && mex.idClase) {
 									<p class="text-gray-500">
@@ -50,9 +50,9 @@
 										<a [routerLink]="['/repro', mex.idCurso, mex.idClase]" [queryParams]="{ momento: mex.pregunta }" class="text-blue-500 underline visited:text-purple-600 hover:text-blue-700"> {{ Math.floor(mex.pregunta / 60) }}:{{ (mex.pregunta % 60).toString().padStart(2, '0') }} </a>
 									</p>
 								}
-								<p>{{ mex.mensaje }}</p>
+								<div class="md-chat" [innerHTML]="mex.mensaje | markdown"></div>
 							</div>
-							<svg (click)="this.respuestaClase.set(mex); this.respuesta.set(null)" (keydown.enter)="this.respuestaClase.set(mex); this.respuesta.set(null)" class="h-6 w-6 cursor-pointer dark:text-white"><path d="M9.2773 7.77888C9.57 7.48578 9.56967 7.01091 9.27658 6.71822C8.98349 6.42552 8.50861 6.42585 8.21592 6.71894L3.21931 11.7224C2.92678 12.0153 2.92692 12.4899 3.21962 12.7826L8.21623 17.7803C8.50909 18.0732 8.98396 18.0732 9.27689 17.7804C9.56981 17.4875 9.56986 17.0126 9.277 16.7197L5.557 13H13.3988C14.9936 13 16.2099 12.758 17.2878 12.2355L17.5342 12.11C18.6427 11.5171 19.5171 10.6427 20.11 9.53424C20.7194 8.39473 21 7.11626 21 5.39877C21 4.98456 20.6642 4.64877 20.25 4.64877C19.8358 4.64877 19.5 4.98456 19.5 5.39877C19.5 6.88263 19.2723 7.91977 18.7872 8.82684C18.3342 9.67391 17.6739 10.3342 16.8268 10.7872C15.9895 11.235 15.0414 11.4635 13.7334 11.4959L13.3988 11.5H5.562L9.2773 7.77888Z" fill="currentColor" /></svg>
+							<svg (click)="respuestaClase.set(mex); respuesta.set(null)" (keydown.enter)="respuestaClase.set(mex); respuesta.set(null)" class="h-6 w-6 cursor-pointer dark:text-white"><path d="M9.2773 7.77888C9.57 7.48578 9.56967 7.01091 9.27658 6.71822C8.98349 6.42552 8.50861 6.42585 8.21592 6.71894L3.21931 11.7224C2.92678 12.0153 2.92692 12.4899 3.21962 12.7826L8.21623 17.7803C8.50909 18.0732 8.98396 18.0732 9.27689 17.7804C9.56981 17.4875 9.56986 17.0126 9.277 16.7197L5.557 13H13.3988C14.9936 13 16.2099 12.758 17.2878 12.2355L17.5342 12.11C18.6427 11.5171 19.5171 10.6427 20.11 9.53424C20.7194 8.39473 21 7.11626 21 5.39877C21 4.98456 20.6642 4.64877 20.25 4.64877C19.8358 4.64877 19.5 4.98456 19.5 5.39877C19.5 6.88263 19.2723 7.91977 18.7872 8.82684C18.3342 9.67391 17.6739 10.3342 16.8268 10.7872C15.9895 11.235 15.0414 11.4635 13.7334 11.4959L13.3988 11.5H5.562L9.2773 7.77888Z" fill="currentColor" /></svg>
 						</div>
 					}
 					<br />
@@ -67,14 +67,14 @@
 										</span>
 									</p>
 									@if (respuestaClase()!.fotoUsuario) {
-										<img class="h-7 w-7" src="{{ respuestaClase()!.fotoUsuario }}" alt="usuario" />
+										<img class="h-7 w-7" [src]="respuestaClase()!.fotoUsuario" alt="usuario" />
 									}
 								</div>
-								<svg (click)="this.respuesta.set(null); this.respuestaClase.set(null)" (keydown.enter)="this.respuesta.set(null); this.respuestaClase.set(null)" class="h-6 w-6 cursor-pointer dark:text-white" width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+								<svg (click)="respuesta.set(null); respuestaClase.set(null)" (keydown.enter)="respuesta.set(null); respuestaClase.set(null)" class="h-6 w-6 cursor-pointer dark:text-white" width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
 									<path d="M20.7457 3.32851C20.3552 2.93798 19.722 2.93798 19.3315 3.32851L12.0371 10.6229L4.74275 3.32851C4.35223 2.93798 3.71906 2.93798 3.32854 3.32851C2.93801 3.71903 2.93801 4.3522 3.32854 4.74272L10.6229 12.0371L3.32856 19.3314C2.93803 19.722 2.93803 20.3551 3.32856 20.7457C3.71908 21.1362 4.35225 21.1362 4.74277 20.7457L12.0371 13.4513L19.3315 20.7457C19.722 21.1362 20.3552 21.1362 20.7457 20.7457C21.1362 20.3551 21.1362 19.722 20.7457 19.3315L13.4513 12.0371L20.7457 4.74272C21.1362 4.3522 21.1362 3.71903 20.7457 3.32851Z" fill="currentColor" />
 								</svg>
 							</div>
-							<p class="text-gray-500">{{ respuestaClase()!.mensaje }}</p>
+							<div class="md-chat text-gray-500" [innerHTML]="respuestaClase()!.mensaje | markdown"></div>
 						</div>
 					}
 					@if (pregunta() !== null) {
@@ -87,15 +87,15 @@
 							</div>
 						</div>
 					}
-					<div class="flex">
-						<input #mexcInput id="mexc-{{ clase.idClase }}" (keydown.enter)="enviarMensaje(clase.idClase)" type="text" class="w-full rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" placeholder="Escribe tu mensaje en la clase..." autocomplete="off" />
-						<button type="button" class="cursor-pointer rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" (click)="this.enviarMensaje(clase.idClase)">Enviar</button>
+					<div class="flex items-end">
+						<textarea #mexcInput id="mexc-{{ clase.idClase }}" rows="1" (keydown.enter)="enviarMensaje(clase.idClase)" class="dark:scrollbar field-sizing-content max-h-64 min-h-10 w-full resize-none overflow-y-auto rounded-lg border border-black bg-transparent p-2 leading-6 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-900 dark:border-gray-400" placeholder="Escribe tu mensaje en la clase..." autocomplete="off"></textarea>
+						<button type="button" class="cursor-pointer rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" (click)="enviarMensaje(clase.idClase)">Enviar</button>
 					</div>
 				</div>
 			}
 		</div>
 		<br />
-		@for (mensaje of this.chat()!.mensajes; track mensaje.idMensaje) {
+		@for (mensaje of chat()!.mensajes; track mensaje.idMensaje) {
 			<div #mexElement id="mex-{{ mensaje.idMensaje }}" class="m-2 flex items-center rounded-lg border border-black p-2 dark:border-gray-400">
 				<div class="grow flex-col">
 					<div class="flex">
@@ -106,7 +106,7 @@
 							</span>
 						</p>
 						@if (mensaje.fotoUsuario) {
-							<img class="h-7 w-7" src="{{ mensaje.fotoUsuario }}" alt="usuario" />
+							<img class="h-7 w-7" [src]="mensaje.fotoUsuario" alt="usuario" />
 						}
 					</div>
 					@if (mensaje.respuesta) {
@@ -118,14 +118,14 @@
 								</span>
 							</p>
 							@if (mensaje.respuesta.fotoUsuario) {
-								<img class="h-7 w-7" src="{{ mensaje.respuesta.fotoUsuario }}" alt="usuario" />
+								<img class="h-7 w-7" [src]="mensaje.respuesta.fotoUsuario" alt="usuario" />
 							}
 						</div>
-						<p class="text-gray-500">{{ mensaje.respuesta.mensaje }}</p>
+						<div class="md-chat text-gray-500" [innerHTML]="mensaje.respuesta.mensaje | markdown"></div>
 					}
-					<p>{{ mensaje.mensaje }}</p>
+					<div class="md-chat" [innerHTML]="mensaje.mensaje | markdown"></div>
 				</div>
-				<svg (click)="this.respuesta.set(mensaje); this.respuestaClase.set(null)" (keydown.enter)="this.respuesta.set(mensaje); this.respuestaClase.set(null)" class="h-6 w-6 cursor-pointer dark:text-white"><path d="M9.2773 7.77888C9.57 7.48578 9.56967 7.01091 9.27658 6.71822C8.98349 6.42552 8.50861 6.42585 8.21592 6.71894L3.21931 11.7224C2.92678 12.0153 2.92692 12.4899 3.21962 12.7826L8.21623 17.7803C8.50909 18.0732 8.98396 18.0732 9.27689 17.7804C9.56981 17.4875 9.56986 17.0126 9.277 16.7197L5.557 13H13.3988C14.9936 13 16.2099 12.758 17.2878 12.2355L17.5342 12.11C18.6427 11.5171 19.5171 10.6427 20.11 9.53424C20.7194 8.39473 21 7.11626 21 5.39877C21 4.98456 20.6642 4.64877 20.25 4.64877C19.8358 4.64877 19.5 4.98456 19.5 5.39877C19.5 6.88263 19.2723 7.91977 18.7872 8.82684C18.3342 9.67391 17.6739 10.3342 16.8268 10.7872C15.9895 11.235 15.0414 11.4635 13.7334 11.4959L13.3988 11.5H5.562L9.2773 7.77888Z" fill="currentColor" /></svg>
+				<svg (click)="respuesta.set(mensaje); respuestaClase.set(null)" (keydown.enter)="respuesta.set(mensaje); respuestaClase.set(null)" class="h-6 w-6 cursor-pointer dark:text-white"><path d="M9.2773 7.77888C9.57 7.48578 9.56967 7.01091 9.27658 6.71822C8.98349 6.42552 8.50861 6.42585 8.21592 6.71894L3.21931 11.7224C2.92678 12.0153 2.92692 12.4899 3.21962 12.7826L8.21623 17.7803C8.50909 18.0732 8.98396 18.0732 9.27689 17.7804C9.56981 17.4875 9.56986 17.0126 9.277 16.7197L5.557 13H13.3988C14.9936 13 16.2099 12.758 17.2878 12.2355L17.5342 12.11C18.6427 11.5171 19.5171 10.6427 20.11 9.53424C20.7194 8.39473 21 7.11626 21 5.39877C21 4.98456 20.6642 4.64877 20.25 4.64877C19.8358 4.64877 19.5 4.98456 19.5 5.39877C19.5 6.88263 19.2723 7.91977 18.7872 8.82684C18.3342 9.67391 17.6739 10.3342 16.8268 10.7872C15.9895 11.235 15.0414 11.4635 13.7334 11.4959L13.3988 11.5H5.562L9.2773 7.77888Z" fill="currentColor" /></svg>
 			</div>
 		}
 		<br />
@@ -140,19 +140,19 @@
 							</span>
 						</p>
 						@if (respuesta()!.fotoUsuario) {
-							<img class="h-7 w-7" src="{{ respuesta()!.fotoUsuario }}" alt="usuario" />
+							<img class="h-7 w-7" [src]="respuesta()!.fotoUsuario" alt="usuario" />
 						}
 					</div>
-					<svg (click)="this.respuesta.set(null)" (keydown.enter)="this.respuesta.set(null)" class="h-6 w-6 cursor-pointer dark:text-white" width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+					<svg (click)="respuesta.set(null)" (keydown.enter)="respuesta.set(null)" class="h-6 w-6 cursor-pointer dark:text-white" width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
 						<path d="M20.7457 3.32851C20.3552 2.93798 19.722 2.93798 19.3315 3.32851L12.0371 10.6229L4.74275 3.32851C4.35223 2.93798 3.71906 2.93798 3.32854 3.32851C2.93801 3.71903 2.93801 4.3522 3.32854 4.74272L10.6229 12.0371L3.32856 19.3314C2.93803 19.722 2.93803 20.3551 3.32856 20.7457C3.71908 21.1362 4.35225 21.1362 4.74277 20.7457L12.0371 13.4513L19.3315 20.7457C19.722 21.1362 20.3552 21.1362 20.7457 20.7457C21.1362 20.3551 21.1362 19.722 20.7457 19.3315L13.4513 12.0371L20.7457 4.74272C21.1362 4.3522 21.1362 3.71903 20.7457 3.32851Z" fill="currentColor" />
 					</svg>
 				</div>
-				<p class="text-gray-500">{{ respuesta()!.mensaje }}</p>
+				<div class="md-chat text-gray-500" [innerHTML]="respuesta()!.mensaje | markdown"></div>
 			</div>
 		}
-		<div class="mb-2 flex">
-			<input #mexInput id="mex" (keydown.enter)="enviarMensaje()" type="text" class="w-full rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" placeholder="Escribe tu mensaje en el curso..." autocomplete="off" />
-			<button type="button" class="cursor-pointer rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" (click)="this.enviarMensaje()">Enviar</button>
+		<div class="mb-2 flex items-end">
+			<textarea #mexInput id="mex" rows="1" (keydown.enter)="enviarMensaje()" class="dark:scrollbar field-sizing-content max-h-64 min-h-10 w-full resize-none overflow-y-auto rounded-lg border border-black bg-transparent p-2 leading-6 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-900 dark:border-gray-400" placeholder="Escribe tu mensaje en el curso..." autocomplete="off"></textarea>
+			<button type="button" class="cursor-pointer rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" (click)="enviarMensaje()">Enviar</button>
 		</div>
 	}
 </div>

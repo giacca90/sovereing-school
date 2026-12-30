@@ -3,12 +3,13 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { CursoChat } from '../../../models/CursoChat';
 import { MensajeChat } from '../../../models/MensajeChat';
+import { MarkdownPipe } from '../../../pipes/markdown.pipe';
 import { ChatService } from '../../../services/chat.service';
 import { LoginService } from '../../../services/login.service';
 
 @Component({
 	selector: 'app-chat',
-	imports: [RouterModule],
+	imports: [RouterModule, MarkdownPipe],
 	templateUrl: './chat.component.html',
 	styleUrl: './chat.component.css',
 })
