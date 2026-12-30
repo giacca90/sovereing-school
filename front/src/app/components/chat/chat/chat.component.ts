@@ -42,7 +42,7 @@ export class ChatComponent implements OnDestroy {
 	) {
 		effect(() => {
 			if (this.respuesta()) {
-				this.scrollToInput(this.mexInput().nativeElement);
+				this.scrollToElement(this.mexInput().nativeElement);
 				return;
 			}
 
@@ -50,7 +50,7 @@ export class ChatComponent implements OnDestroy {
 				const claseId = this.claseAbiertaId();
 				const input = claseId === null ? undefined : this.mexcInputs().find((el) => el.nativeElement.id === 'mexc-' + claseId);
 				if (input) {
-					this.scrollToInput(input.nativeElement);
+					this.scrollToElement(input.nativeElement);
 				}
 			}
 		});
@@ -86,32 +86,8 @@ export class ChatComponent implements OnDestroy {
 				if (!data) return;
 				this.chat.set(data);
 
-				requestAnimationFrame(() => {
-					if (this.idMensaje()) {
-						const msgId = this.idMensaje();
-
-						if (data.mensajes.some((mensaje) => mensaje.idMensaje === msgId)) {
-							const target = this.mexElements().find((el) => el.nativeElement.id === 'mex-' + msgId);
-							if (target) {
-								target.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-								target.nativeElement.focus();
-							}
-						} else {
-							for (const clase of data.clases) {
-								if (clase.mensajes.some((mex) => mex.idMensaje === msgId)) {
-									this.abreChatClase(clase.idClase);
-									const target = this.mexElements().find((el) => el.nativeElement.id === 'mex-' + msgId);
-
-									if (target) {
-										target.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-										target.nativeElement.focus();
-										return;
-									}
-								}
-							}
-						}
-					}
-				});
+				const idMensaje = this.idMensaje();
+				if (idMensaje) this.scrollToMessage(idMensaje);
 			},
 			error: (e) => {
 				console.error('Error en recibir el chat: ' + e.message);
@@ -134,25 +110,16 @@ export class ChatComponent implements OnDestroy {
 	 * @param {string} idMensaje ID del mensaje.
 	 */
 	scrollToMessage(idMensaje: string): void {
-		const target = this.mexElements().find((el) => el.nativeElement.id === 'mex-' + idMensaje);
-		if (target) {
+		const clase = this.chat()?.clases.find((item) => item.mensajes.some((mensaje) => mensaje.idMensaje === idMensaje));
+		if (clase) this.claseAbiertaId.set(clase.idClase);
+
+		requestAnimationFrame(() => {
+			const target = this.mexElements().find((el) => el.nativeElement.id === 'mex-' + idMensaje);
+			if (!target) return;
+
 			target.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
 			target.nativeElement.focus();
-		} else {
-			for (const clase of this.chat()?.clases || []) {
-				if (clase.mensajes.some((mex) => mex.idMensaje === idMensaje)) {
-					this.abreChatClase(clase.idClase);
-					requestAnimationFrame(() => {
-						const innerTarget = this.mexElements().find((el) => el.nativeElement.id === 'mex-' + idMensaje);
-						if (innerTarget) {
-							innerTarget.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-							innerTarget.nativeElement.focus();
-						}
-					});
-					return;
-				}
-			}
-		}
+		});
 	}
 
 	/**
@@ -162,10 +129,10 @@ export class ChatComponent implements OnDestroy {
 	 * @returns No devuelve ningún valor.
 	 * @example this.scrollToInput(input);
 	 */
-	private scrollToInput(input: HTMLInputElement): void {
+	private scrollToElement(element: HTMLElement): void {
 		requestAnimationFrame(() => {
-			input.scrollIntoView({ behavior: 'smooth', block: 'center' });
-			input.focus({ preventScroll: true });
+			element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			element.focus({ preventScroll: true });
 		});
 	}
 

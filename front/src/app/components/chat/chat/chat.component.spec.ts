@@ -237,6 +237,27 @@ describe('ChatComponent', () => {
 		expect(mockEl.focus).toHaveBeenCalled();
 	});
 
+	it('should open the class before scrolling to a class message', () => {
+		spyOn(window, 'requestAnimationFrame').and.callFake((callback: FrameRequestCallback) => {
+			callback(0);
+			return 0;
+		});
+		const mockEl = document.createElement('div');
+		mockEl.id = 'mex-m2';
+		spyOn(mockEl, 'scrollIntoView');
+		(component as any).mexElements = signal([new ElementRef(mockEl)]);
+		component.chat.set({
+			idCurso: 5,
+			clases: [{ idClase: 10, mensajes: [{ idMensaje: 'm2' }] }],
+			mensajes: [],
+		} as unknown as CursoChat);
+
+		component.scrollToMessage('m2');
+
+		expect(component.claseAbiertaId()).toBe(10);
+		expect(mockEl.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+	});
+
 	it('should scrollToMessage in class messages by opening class chat', async () => {
 		const mockEl = document.createElement('div');
 		mockEl.id = 'mex-m2';

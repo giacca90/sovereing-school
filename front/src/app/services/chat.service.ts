@@ -43,7 +43,6 @@ export class ChatService {
 	}
 
 	private configureAndActivateClient(): void {
-		console.log('configureAndActivateClient');
 		this.jwtToken = localStorage.getItem('Token') ?? '';
 
 		this.client = new Client({
@@ -128,10 +127,8 @@ export class ChatService {
 	 * @returns {Observable<InitChatUsuario | null>} Observable con la información inicial del chat.
 	 */
 	private initUsuario(): Observable<InitChatUsuario | null> {
-		console.log('initUsuario');
 		// Suscríbete a las respuestas del backend
 		this.client.subscribe('/user/init_chat/result', (response) => {
-			console.log('response: ' + response);
 			if (response.body.startsWith('Token inválido')) {
 				this.loginService.refreshToken().subscribe({
 					next: (token: string | null) => {
@@ -162,7 +159,6 @@ export class ChatService {
 				});
 			} else {
 				const init: InitChatUsuario = JSON.parse(response.body) as InitChatUsuario;
-				console.log('LOG: ' + init);
 				// Emitir el valor recibido a través del subject
 				this.initSubject.next(init);
 			}

@@ -446,7 +446,6 @@ public class InitChatService {
 
         // 3. Notificar vía WebSocket
         InitChatDTO updateDTO = new InitChatDTO(idUsuario, mensajesDTO, cursosDTO);
-        System.out.println("LOG: " + idUsuario);
         String destination = "/init_chat/result";
         simpMessagingTemplate.convertAndSendToUser(
                 idUsuario.toString(),

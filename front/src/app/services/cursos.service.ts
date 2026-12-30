@@ -144,7 +144,6 @@ export class CursosService {
 	 * @returns {Curso[]} Lista de cursos del profesor.
 	 */
 	getCursosProfe(profe: Usuario) {
-		console.log('GetCursosProfe: ', this.cursos());
 		const cursosProfe: Curso[] = [];
 		for (const curso of this.cursos()) {
 			for (const idProfe of curso.profesoresCurso) {
