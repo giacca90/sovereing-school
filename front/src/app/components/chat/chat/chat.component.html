@@ -88,7 +88,7 @@
 						</div>
 					}
 					<div class="flex items-end">
-						<textarea #mexcInput id="mexc-{{ clase.idClase }}" rows="1" (keydown.enter)="enviarMensaje(clase.idClase)" class="dark:scrollbar field-sizing-content max-h-64 min-h-10 w-full resize-none overflow-y-auto rounded-lg border border-black bg-transparent p-2 leading-6 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-900 dark:border-gray-400" placeholder="Escribe tu mensaje en la clase..." autocomplete="off"></textarea>
+						<textarea #mexcInput mdToolbar id="mexc-{{ clase.idClase }}" rows="1" (keydown.enter)="enviarMensaje(clase.idClase)" class="dark:scrollbar field-sizing-content max-h-64 min-h-10 w-full resize-none overflow-y-auto rounded-lg border border-black bg-transparent p-2 leading-6 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-900 dark:border-gray-400" placeholder="Escribe tu mensaje en la clase..." autocomplete="off"></textarea>
 						<button type="button" class="cursor-pointer rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" (click)="enviarMensaje(clase.idClase)">Enviar</button>
 					</div>
 				</div>
@@ -151,7 +151,7 @@
 			</div>
 		}
 		<div class="mb-2 flex items-end">
-			<textarea #mexInput id="mex" rows="1" (keydown.enter)="enviarMensaje()" class="dark:scrollbar field-sizing-content max-h-64 min-h-10 w-full resize-none overflow-y-auto rounded-lg border border-black bg-transparent p-2 leading-6 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-900 dark:border-gray-400" placeholder="Escribe tu mensaje en el curso..." autocomplete="off"></textarea>
+			<textarea #mexInput mdToolbar id="mex" rows="1" (keydown.enter)="enviarMensaje()" class="dark:scrollbar field-sizing-content max-h-64 min-h-10 w-full resize-none overflow-y-auto rounded-lg border border-black bg-transparent p-2 leading-6 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-900 dark:border-gray-400" placeholder="Escribe tu mensaje en el curso..." autocomplete="off"></textarea>
 			<button type="button" class="cursor-pointer rounded-lg border border-black bg-transparent p-2 dark:border-gray-400" (click)="enviarMensaje()">Enviar</button>
 		</div>
 	}

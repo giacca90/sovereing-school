@@ -1,6 +1,7 @@
 import { afterNextRender, Component, effect, ElementRef, model, OnDestroy, signal, viewChild, viewChildren } from '@angular/core';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { MdSelectionToolbarDirective } from '../../../directives/md-selection-toolbar.directive';
 import { CursoChat } from '../../../models/CursoChat';
 import { MensajeChat } from '../../../models/MensajeChat';
 import { MarkdownPipe } from '../../../pipes/markdown.pipe';
@@ -9,7 +10,7 @@ import { LoginService } from '../../../services/login.service';
 
 @Component({
 	selector: 'app-chat',
-	imports: [RouterModule, MarkdownPipe],
+	imports: [RouterModule, MarkdownPipe, MdSelectionToolbarDirective],
 	templateUrl: './chat.component.html',
 	styleUrl: './chat.component.css',
 })
